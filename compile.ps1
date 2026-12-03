@@ -17,14 +17,30 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 # SKSE scripts override vanilla when both define the same type.
 $importDir = Join-Path $root "Scripts\Import"
-$imports = @($importDir, $ourSrc, $skseSrc, $vanillaSrc) -join ";"
+# Game.GetDifficulty() exists in the game, but the shipped Game.psc never declares it.
+$generated = Join-Path $importDir "Generated"
+New-Item -ItemType Directory -Force -Path $generated | Out-Null
+$gameSrc = Join-Path $skseSrc "Game.psc"
+$gameText = [System.IO.File]::ReadAllText($gameSrc)
+if ($gameText -notmatch "Function GetDifficulty\(") {
+    if (-not $gameText.EndsWith("`n")) { $gameText += "`r`n" }
+    $gameText += "`r`n; 0 Novice, 1 Apprentice, 2 Adept, 3 Expert, 4 Master, 5 Legendary.`r`nint Function GetDifficulty() native global`r`n"
+}
+[System.IO.File]::WriteAllText((Join-Path $generated "Game.psc"), $gameText)
+$imports = @($importDir, $generated, $ourSrc, $skseSrc, $vanillaSrc) -join ";"
 
 $scripts = @(
+    "DW_Head.psc",
+    "DW_Company.psc",
     "DW_MainController.psc",
     "DW_MCM.psc",
     "DW_PlayerAlias.psc",
     "DW_Hunt.psc",
-    "DW_BossActor.psc"
+    "DW_BossActor.psc",
+    "DW_Banner.psc",
+    "DW_Token.psc",
+    "DW_CallEffect.psc",
+    "DW_MusterEffect.psc"
 )
 
 foreach ($name in $scripts) {

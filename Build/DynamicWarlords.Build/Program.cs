@@ -1,3 +1,4 @@
+using System.Reflection;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
@@ -27,7 +28,7 @@ var greymoorLocation = Link<ILocationGetter>(skyrim, "FortGreymoorLocation");
 var bossRefType = Link<ILocationReferenceTypeGetter>(skyrim, "Boss");
 var banditFaction = Link<IFactionGetter>(skyrim, "BanditFaction");
 var sandboxPackage = Link<IPackageGetter>(skyrim, "DefaultSandboxEditorLocation512");
-var meleeTemplate = Link<INpcGetter>(skyrim, "EncBandit01Melee1HNordM");
+var meleeTemplate = Link<INpcGetter>(skyrim, "EncBandit06Melee1HNordM");
 var rangedTemplate = Link<INpcGetter>(skyrim, "EncBandit06MissileNordM");
 var banditBossTemplate = Link<INpcGetter>(skyrim, "EncBandit06Boss1HNordM");
 
@@ -76,19 +77,138 @@ Npc MakeGarrison(uint id, string editorId, string? name, IFormLinkGetter<INpcGet
     return npc;
 }
 
+Npc MakeSworn(uint id, string editorId, IFormLinkGetter<INpcGetter> template, IFormLinkGetter<IPackageGetter> home)
+{
+    var config = GarrisonConfig();
+    config.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Script;
+    config.TemplateFlags &= ~NpcConfiguration.TemplateFlag.DefPackList;
+    config.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Factions;
+    config.TemplateFlags &= ~NpcConfiguration.TemplateFlag.AIData;
+    var npc = new Npc(new FormKey(mod.ModKey, id), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = editorId,
+        Name = "Sworn",
+        Configuration = config,
+        Template = new FormLinkNullable<INpcSpawnGetter>(template.FormKey),
+        Packages = new ExtendedList<IFormLinkGetter<IPackageGetter>> { home },
+        AIData = new AIData
+        {
+            Aggression = Aggression.Unaggressive,
+            Confidence = Confidence.Average,
+            Responsibility = Responsibility.NoCrime,
+            Assistance = Assistance.HelpsNobody,
+            AggroRadiusBehavior = false
+        }
+    };
+    mod.Npcs.Add(npc);
+    return npc;
+}
+
+// Face, hair, and weight live on the actor base. A shared sworn base would
+// restyle every copy of that sex, so each roster slot gets its own record.
+Npc CopySwornFace(INpcGetter face, uint id, string editorId, IFormLinkGetter<IPackageGetter> followPkg, IFormLinkGetter<IPackageGetter> home)
+{
+    var npc = face.DeepCopy();
+    var setter = npc.GetType().GetProperty("FormKey")?.GetSetMethod(true)
+        ?? throw new InvalidOperationException("Npc form key is not writable.");
+    setter.Invoke(npc, new object[] { new FormKey(mod.ModKey, id) });
+    npc.EditorID = editorId;
+    npc.Name = "Sworn";
+    npc.VirtualMachineAdapter = null;
+    if (npc.Configuration == null)
+    {
+        throw new InvalidOperationException($"{editorId} has no configuration.");
+    }
+    npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Script;
+    npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.DefPackList;
+    npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Factions;
+    npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.AIData;
+    npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.AIPackages;
+    npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Traits;
+    npc.Factions?.Clear();
+    npc.AIData = new AIData
+    {
+        Aggression = Aggression.Unaggressive,
+        Confidence = Confidence.Average,
+        Responsibility = Responsibility.NoCrime,
+        Assistance = Assistance.HelpsNobody,
+        AggroRadiusBehavior = false
+    };
+    if (npc.Packages == null)
+    {
+        throw new InvalidOperationException($"{editorId} has no package list.");
+    }
+    npc.Packages.Clear();
+    npc.Packages.Add(followPkg);
+    npc.Packages.Add(home);
+    if (npc.HeadParts == null || npc.HeadParts.Count == 0 || npc.FaceMorph == null)
+    {
+        throw new InvalidOperationException($"{editorId} lost its face in the copy.");
+    }
+    mod.Npcs.Add(npc);
+    return npc;
+}
+
+static bool HumanHair(string? editorId, bool female)
+{
+    if (string.IsNullOrEmpty(editorId))
+    {
+        return false;
+    }
+    if (editorId.Contains("Child", StringComparison.OrdinalIgnoreCase))
+    {
+        return false;
+    }
+    if (editorId.Contains("Khajiit", StringComparison.OrdinalIgnoreCase)
+        || editorId.Contains("Argonian", StringComparison.OrdinalIgnoreCase))
+    {
+        return false;
+    }
+    bool isFemale = editorId.Contains("Female", StringComparison.OrdinalIgnoreCase);
+    if (female)
+    {
+        return isFemale;
+    }
+    return editorId.Contains("Male", StringComparison.OrdinalIgnoreCase) && !isFemale;
+}
+
+FormList AppearanceList(uint id, string editorId)
+{
+    var list = new FormList(new FormKey(mod.ModKey, id), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = editorId,
+        Items = new ExtendedList<IFormLinkGetter<ISkyrimMajorRecordGetter>>()
+    };
+    mod.FormLists.Add(list);
+    return list;
+}
+
+void AddRecord(FormList list, FormKey key)
+{
+    list.Items.Add(new FormLink<ISkyrimMajorRecordGetter>(key));
+}
+
 var namedBoss = MakeGarrison(0x800, "DW_KragTheBloodied", "Krag the Bloodied", banditBossTemplate, true);
 var wallGuard = MakeGarrison(0x802, "DW_WallGuard", null, rangedTemplate);
 var lounger = MakeGarrison(0x803, "DW_Lounger", null, meleeTemplate);
 var femaleBossTemplate = Link<INpcGetter>(skyrim, "EncBandit06Boss1HNordF");
 var femaleRangedTemplate = Link<INpcGetter>(skyrim, "EncBandit06MissileNordF");
-var femaleMeleeTemplate = Link<INpcGetter>(skyrim, "EncBandit01Melee1HNordF");
+var femaleMeleeTemplate = Link<INpcGetter>(skyrim, "EncBandit06Melee1HNordF");
 var namedBossF = MakeGarrison(0x804, "DW_SigridTheBloodied", "Sigrid the Bloodied", femaleBossTemplate, true);
 var wallGuardF = MakeGarrison(0x805, "DW_WallGuardF", null, femaleRangedTemplate);
 var loungerF = MakeGarrison(0x806, "DW_LoungerF", null, femaleMeleeTemplate);
 var raidBossNpc = MakeGarrison(0x807, "DW_RaidBoss", "Raider", banditBossTemplate, true);
 var raidBossNpcF = MakeGarrison(0x808, "DW_RaidBossF", "Raider", femaleBossTemplate, true);
+// Editor-location sandbox sends sworn copies back to the banner they were
+// PlaceActorAtMe'd on. Current-location sandbox leaves them stranded wherever
+// Call to Arms dropped them after the fight.
+var homePackage = Link<IPackageGetter>(skyrim, "DefaultSandboxEditorLocation512");
+var sworn = MakeSworn(0x8BF, "DW_Sworn", banditBossTemplate, homePackage);
+var swornF = MakeSworn(0x8C0, "DW_SwornF", femaleBossTemplate, homePackage);
+Console.WriteLine($"Sworn bases {sworn.EditorID} {swornF.EditorID}");
 
 var garrisonByCell = new Dictionary<string, List<PlacedNpc>>(StringComparer.OrdinalIgnoreCase);
+var extraPlaced = new List<(string Cell, PlacedObject Placed)>();
 var exteriorSamples = new List<(string Cell, P3Float Pos)>();
 
 // Posts copied from vanilla idle markers / chairs so they already occupy the fort.
@@ -105,8 +225,8 @@ var yardChairF = PlaceAtVanillaMarker(0x819, loungerF, 0x000A9350);
 var hallBenchF = PlaceAtVanillaMarker(0x81A, loungerF, 0x000516FD);
 var bossRefF = PlaceAtVanillaMarker(0x81B, namedBossF, 0x0010F259);
 
-// Later ranks wake these in order. Rank 2 is the first, rank 8 wakes all seven.
-// 0x832 / 0x833 are the local form ids the controller loads.
+// Woken from the front of the list. The controller keeps the last four disabled
+// so an allied boss still has people to hire. 0x832 / 0x833 are the local form ids.
 var reinforcements = new FormList(new FormKey(mod.ModKey, 0x832), SkyrimRelease.SkyrimSE)
 {
     EditorID = "DW_Reinforcements",
@@ -136,6 +256,33 @@ for (int i = 0; i < extraPosts.Length; i++)
     Npc femaleNpc = post.Ranged ? wallGuardF : loungerF;
     var male = PlaceAtVanillaMarker((uint)(0x840 + i), maleNpc, post.Marker);
     var female = PlaceAtVanillaMarker((uint)(0x848 + i), femaleNpc, post.Marker);
+    reinforcements.Items.Add(male.ToLink());
+    reinforcementsF.Items.Add(female.ToLink());
+}
+// A second line, offset from the same posts, so the first spawn is a squad
+// and a larger player party wakes still more.
+(uint Marker, bool Ranged, float Dx, float Dy)[] morePosts =
+[
+    (0x000E5F9E, false, 200f, 70f),
+    (0x000E5F99, true, -180f, 110f),
+    (0x000E5FAC, false, 160f, -140f),
+    (0x000E5F9B, true, -130f, -180f),
+    (0x000A935C, true, 220f, 80f),
+    (0x00051475, false, 170f, 90f),
+    (0x000E5F9C, false, -200f, 60f),
+    (0x000A935D, true, 140f, -90f),
+    (0x000A935A, false, -150f, 100f),
+    (0x000A9358, true, 180f, 40f),
+    (0x000A9350, false, -120f, -150f),
+    (0x000516FD, true, 100f, 160f),
+];
+for (int i = 0; i < morePosts.Length; i++)
+{
+    var post = morePosts[i];
+    Npc maleNpc = post.Ranged ? wallGuard : lounger;
+    Npc femaleNpc = post.Ranged ? wallGuardF : loungerF;
+    var male = PlaceAtVanillaMarker((uint)(0x880 + i), maleNpc, post.Marker, post.Dx, post.Dy);
+    var female = PlaceAtVanillaMarker((uint)(0x88C + i), femaleNpc, post.Marker, post.Dx + 70f, post.Dy - 40f);
     reinforcements.Items.Add(male.ToLink());
     reinforcementsF.Items.Add(female.ToLink());
 }
@@ -240,7 +387,22 @@ controller.VirtualMachineAdapter = new QuestAdapter
                     Name = "PollHours",
                     Flags = ScriptProperty.Flag.Edited,
                     Data = 1.0f
-                }
+                },
+                new ScriptFloatProperty
+                {
+                    Name = "CombatScale",
+                    Flags = ScriptProperty.Flag.Edited,
+                    Data = 1.0f
+                },
+                ObjectProp("Company", controller.ToLink())
+            }
+        },
+        new()
+        {
+            Name = "DW_Company",
+            Properties = new ExtendedList<ScriptProperty>
+            {
+                ObjectProp("Main", controller.ToLink())
             }
         }
     },
@@ -269,6 +431,8 @@ controller.VirtualMachineAdapter = new QuestAdapter
     }
 };
 
+WriteDominionRecords();
+
 // ---- Master reference & write -------------------------------------------------
 if (!mod.ModHeader.MasterReferences.Any(m => m.Master == skyrim.ModKey))
 {
@@ -277,21 +441,34 @@ if (!mod.ModHeader.MasterReferences.Any(m => m.Master == skyrim.ModKey))
 
 // Started by the controller when the player reaches the fort. Kept out of the
 // SEQ file so it does not run, empty, at every game start.
+var huntAliases = new ExtendedList<QuestAlias>
+{
+    new QuestAlias
+    {
+        ID = 0,
+        Name = "Warlord",
+        Type = QuestAlias.TypeEnum.Reference,
+        Flags = QuestAlias.Flag.Optional | QuestAlias.Flag.AllowDisabled | QuestAlias.Flag.AllowDead | QuestAlias.Flag.AllowDestroyed | QuestAlias.Flag.QuestObject
+    }
+};
+var musterTargets = new ExtendedList<QuestObjectiveTarget>();
+for (int aliasId = 1; aliasId <= 8; aliasId++)
+{
+    huntAliases.Add(new QuestAlias
+    {
+        ID = (uint)aliasId,
+        Name = "Muster" + aliasId,
+        Type = QuestAlias.TypeEnum.Reference,
+        Flags = QuestAlias.Flag.Optional | QuestAlias.Flag.AllowDisabled | QuestAlias.Flag.AllowDead | QuestAlias.Flag.AllowDestroyed | QuestAlias.Flag.QuestObject
+    });
+    musterTargets.Add(new QuestObjectiveTarget { AliasID = aliasId });
+}
 var hunt = new Quest(new FormKey(mod.ModKey, 0x822), SkyrimRelease.SkyrimSE)
 {
     EditorID = "DW_Hunt",
     Name = "Dynamic Warlords",
     Priority = 45,
-    Aliases = new ExtendedList<QuestAlias>
-    {
-        new QuestAlias
-        {
-            ID = 0,
-            Name = "Warlord",
-            Type = QuestAlias.TypeEnum.Reference,
-            Flags = QuestAlias.Flag.Optional | QuestAlias.Flag.AllowDisabled | QuestAlias.Flag.AllowDead | QuestAlias.Flag.AllowDestroyed | QuestAlias.Flag.QuestObject
-        }
-    },
+    Aliases = huntAliases,
     Objectives = new ExtendedList<QuestObjective>
     {
         new QuestObjective
@@ -305,6 +482,12 @@ var hunt = new Quest(new FormKey(mod.ModKey, 0x822), SkyrimRelease.SkyrimSE)
                     AliasID = 0
                 }
             }
+        },
+        new QuestObjective
+        {
+            Index = 20,
+            DisplayText = "Your sworn warlord is answering the call",
+            Targets = musterTargets
         }
     }
 };
@@ -415,7 +598,7 @@ static void WriteSeq(string espPath, string seqPath, params int[] includeFormIds
     Console.WriteLine($"SEQ {seqPath} forms {string.Join(", ", formIds.Select(id => id.ToString("X8")))}");
 }
 
-PlacedNpc PlaceAtVanillaMarker(uint refId, Npc npc, uint markerId)
+PlacedNpc PlaceAtVanillaMarker(uint refId, Npc npc, uint markerId, float dx = 0f, float dy = 0f)
 {
     var (cellName, marker) = FindMarker(markerId);
     var placement = marker.Placement ?? throw new InvalidOperationException($"Marker {markerId:X8} has no placement.");
@@ -425,12 +608,12 @@ PlacedNpc PlaceAtVanillaMarker(uint refId, Npc npc, uint markerId)
         Base = new FormLinkNullable<INpcGetter>(npc.FormKey),
         Placement = new Placement
         {
-            Position = placement.Position,
+            Position = new P3Float(placement.Position.X + dx, placement.Position.Y + dy, placement.Position.Z),
             Rotation = placement.Rotation
         },
         MajorFlags = PlacedNpc.MajorFlag.Persistent | PlacedNpc.MajorFlag.InitiallyDisabled
     };
-    if (cellName.Contains("Exterior", StringComparison.Ordinal))
+    if (dx == 0f && dy == 0f && cellName.Contains("Exterior", StringComparison.Ordinal))
     {
         exteriorSamples.Add((cellName, placement.Position));
     }
@@ -470,6 +653,13 @@ void WriteGarrisonCells()
         foreach (var guard in guards)
         {
             cell.Persistent.Add(guard);
+        }
+        foreach (var extra in extraPlaced)
+        {
+            if (extra.Cell.Equals(cellName, StringComparison.OrdinalIgnoreCase))
+            {
+                cell.Persistent.Add(extra.Placed);
+            }
         }
         if (cellName.Contains("Exterior", StringComparison.Ordinal))
         {
@@ -693,6 +883,287 @@ void AttachBossScript(Npc npc)
     };
 }
 
+void PlaceRally(string cellName, P3Float pos)
+{
+    var marker = Link<IStaticGetter>(skyrim, "XMarkerHeading");
+    var placed = new PlacedObject(new FormKey(mod.ModKey, 0x8BE), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_RallyMarker",
+        Base = new FormLinkNullable<IPlaceableObjectGetter>(marker.FormKey),
+        Placement = new Placement { Position = pos },
+        MajorRecordFlagsRaw = 0x00000400
+    };
+    extraPlaced.Add((cellName, placed));
+    Console.WriteLine($"Rally {cellName} {pos.X:0},{pos.Y:0},{pos.Z:0}");
+}
+
+void WriteDominionRecords()
+{
+    var token = new Keyword(new FormKey(mod.ModKey, 0x8B0), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_CallToken"
+    };
+    mod.Keywords.Add(token);
+
+    var ringSource = skyrim.Armors.First(a => a.EditorID == "JewelryRingGold");
+    var ring = new Armor(new FormKey(mod.ModKey, 0x8B1), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_RingOfDominion",
+        Name = "Ring of Dominion",
+        Value = ringSource.Value,
+        Weight = ringSource.Weight,
+        ObjectBounds = ringSource.ObjectBounds == null
+            ? null
+            : new ObjectBounds
+            {
+                First = ringSource.ObjectBounds.First,
+                Second = ringSource.ObjectBounds.Second
+            },
+        BodyTemplate = ringSource.BodyTemplate?.DeepCopy(),
+        Keywords = new ExtendedList<IFormLinkGetter<IKeywordGetter>>(),
+        Armature = new ExtendedList<IFormLinkGetter<IArmorAddonGetter>>()
+    };
+    if (ringSource.Keywords != null)
+    {
+        foreach (var keyword in ringSource.Keywords)
+        {
+            ring.Keywords.Add(keyword);
+        }
+    }
+    ring.Keywords.Add(token.ToLink());
+    if (ringSource.Armature != null)
+    {
+        foreach (var addon in ringSource.Armature)
+        {
+            ring.Armature.Add(addon);
+        }
+    }
+    ring.VirtualMachineAdapter = new VirtualMachineAdapter
+    {
+        Version = 5,
+        ObjectFormat = 2,
+        Scripts = new ExtendedList<ScriptEntry>
+        {
+            new() { Name = "DW_Token" }
+        }
+    };
+    mod.Armors.Add(ring);
+
+    var bannerStatic = skyrim.Statics.FirstOrDefault(s =>
+        s.EditorID != null && s.Model != null && s.EditorID.Contains("Banner", StringComparison.OrdinalIgnoreCase));
+    if (bannerStatic == null)
+    {
+        throw new InvalidOperationException("Skyrim.esm has no banner static.");
+    }
+    var bannerFile = bannerStatic.Model?.File.DataRelativePath.Path;
+    if (string.IsNullOrWhiteSpace(bannerFile))
+    {
+        throw new InvalidOperationException($"Banner static {bannerStatic.EditorID} has no model file.");
+    }
+    Console.WriteLine($"Banner model {bannerStatic.EditorID} {bannerFile}");
+    var banner = new Mutagen.Bethesda.Skyrim.Activator(new FormKey(mod.ModKey, 0x8B2), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_PlantedBanner",
+        Name = "War Banner",
+        Model = new Model { File = bannerFile },
+        ObjectBounds = new ObjectBounds
+        {
+            First = new P3Int16(-32, -32, 0),
+            Second = new P3Int16(32, 32, 180)
+        }
+    };
+    mod.Activators.Add(banner);
+
+    FormList EmptyList(uint id, string editorId)
+    {
+        var list = new FormList(new FormKey(mod.ModKey, id), SkyrimRelease.SkyrimSE)
+        {
+            EditorID = editorId,
+            Items = new ExtendedList<IFormLinkGetter<ISkyrimMajorRecordGetter>>()
+        };
+        mod.FormLists.Add(list);
+        return list;
+    }
+    EmptyList(0x8B3, "DW_BannerBearers");
+    EmptyList(0x8B4, "DW_ActiveMuster");
+
+    var playerFaction = Link<IFactionGetter>(skyrim, "PlayerFaction");
+    var ally = mod.Factions.First(f => f.EditorID == "DW_AllyFaction");
+    var raid = mod.Factions.First(f => f.EditorID == "DW_RaidFaction");
+    var muster = new Faction(new FormKey(mod.ModKey, 0x8B5), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_MusterFaction",
+        Name = "Banner Muster",
+        Relations = new ExtendedList<Relation>()
+    };
+    muster.Relations.Add(Relate(playerFaction, CombatReaction.Ally));
+    muster.Relations.Add(Relate(banditFaction, CombatReaction.Enemy));
+    muster.Relations.Add(Relate(ally.ToLink(), CombatReaction.Friend));
+    muster.Relations.Add(Relate(raid.ToLink(), CombatReaction.Enemy));
+    ally.Relations.Add(Relate(muster.ToLink(), CombatReaction.Friend));
+    mod.Factions.Add(muster);
+
+    var swornFaction = new Faction(new FormKey(mod.ModKey, 0x8C1), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_SwornFaction",
+        Name = "Sworn Warlords",
+        Relations = new ExtendedList<Relation>()
+    };
+    swornFaction.Relations.Add(Relate(playerFaction, CombatReaction.Ally));
+    swornFaction.Relations.Add(Relate(ally.ToLink(), CombatReaction.Friend));
+    swornFaction.Relations.Add(Relate(muster.ToLink(), CombatReaction.Friend));
+    ally.Relations.Add(Relate(swornFaction.ToLink(), CombatReaction.Friend));
+    muster.Relations.Add(Relate(swornFaction.ToLink(), CombatReaction.Friend));
+    mod.Factions.Add(swornFaction);
+
+    // Highest package on the sworn bases. It only runs while they are in the
+    // muster faction, so a call follows the player through the fort door.
+    // The editor-location sandbox underneath still holds them at the banner
+    // once the faction is removed.
+    var followSrc = skyrim.Packages.First(p => p.EditorID == "DefaultFollowPlayer");
+    var follow = followSrc.DeepCopy();
+    var keySetter = follow.GetType().GetProperty("FormKey")?.GetSetMethod(true)
+        ?? throw new InvalidOperationException("Package form key is not writable.");
+    keySetter.Invoke(follow, new object[] { new FormKey(mod.ModKey, 0x8C2) });
+    follow.EditorID = "DW_MusterFollow";
+    var musterCheck = new GetInFactionConditionData();
+    musterCheck.Faction = new FormLinkOrIndex<IFactionGetter>(musterCheck, muster.FormKey);
+    follow.Conditions.Add(new ConditionFloat
+    {
+        CompareOperator = CompareOperator.EqualTo,
+        ComparisonValue = 1,
+        Data = musterCheck
+    });
+    mod.Packages.Add(follow);
+    sworn.Packages.Insert(0, follow.ToLink());
+    swornF.Packages.Insert(0, follow.ToLink());
+    Console.WriteLine($"Muster follow {follow.FormKey} on {sworn.EditorID} {swornF.EditorID}");
+
+    var swornBases = AppearanceList(0x8F0, "DW_SwornBases");
+    AddRecord(swornBases, sworn.FormKey);
+    AddRecord(swornBases, swornF.FormKey);
+    var maleFace = skyrim.Npcs.First(n => n.FormKey == banditBossTemplate.FormKey);
+    var femaleFace = skyrim.Npcs.First(n => n.FormKey == femaleBossTemplate.FormKey);
+    for (int i = 0; i < 16; i++)
+    {
+        var male = CopySwornFace(maleFace, (uint)(0x8D0 + i), $"DW_SwornM{i:00}", follow.ToLink(), homePackage);
+        var female = CopySwornFace(femaleFace, (uint)(0x8E0 + i), $"DW_SwornF{i:00}", follow.ToLink(), homePackage);
+        AddRecord(swornBases, male.FormKey);
+        AddRecord(swornBases, female.FormKey);
+        if (i == 0)
+        {
+            Console.WriteLine($"Sworn faces {male.EditorID} parts {male.HeadParts?.Count}, {female.EditorID} parts {female.HeadParts?.Count}");
+        }
+    }
+
+    var hairColors = AppearanceList(0x8F1, "DW_HairColors");
+    var colorMatches = skyrim.Colors
+        .Where(c => c.EditorID != null && c.EditorID.Contains("Hair", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    int colorStep = Math.Max(1, colorMatches.Count / 40);
+    for (int i = 0; i < colorMatches.Count && hairColors.Items.Count < 40; i += colorStep)
+    {
+        AddRecord(hairColors, colorMatches[i].FormKey);
+    }
+    Console.WriteLine($"Hair colors {hairColors.Items.Count} of {colorMatches.Count}");
+
+    void AddHairs(uint id, string editorId, bool female)
+    {
+        var list = AppearanceList(id, editorId);
+        var matches = skyrim.HeadParts
+            .Where(p => p.Type == HeadPart.TypeEnum.Hair && HumanHair(p.EditorID, female))
+            .ToList();
+        int step = Math.Max(1, matches.Count / 32);
+        for (int i = 0; i < matches.Count && list.Items.Count < 32; i += step)
+        {
+            AddRecord(list, matches[i].FormKey);
+        }
+        Console.WriteLine($"{editorId} {list.Items.Count} of {matches.Count}");
+    }
+    AddHairs(0x8F2, "DW_FemaleHairs", true);
+    AddHairs(0x8F3, "DW_MaleHairs", false);
+
+    var equip = Link<IEquipTypeGetter>(skyrim, "EitherHand");
+    var voice = Link<IEquipTypeGetter>(skyrim, "Voice");
+    var plantEffect = ScriptEffect(0x8B6, "DW_PlantBannerEffect", "Plant Banner", "DW_Banner", false);
+    var callEffect = ScriptEffect(0x8B8, "DW_CallToArmsEffect", "Call to Arms", "DW_CallEffect", false);
+    var musterEffect = ScriptEffect(0x8BA, "DW_MusterEffect", "Muster", "DW_MusterEffect", true);
+    mod.MagicEffects.Add(plantEffect);
+    mod.MagicEffects.Add(callEffect);
+    mod.MagicEffects.Add(musterEffect);
+
+    mod.Spells.Add(Power(0x8B7, "DW_PlantBanner", "Plant Banner", SpellType.LesserPower, plantEffect, equip, 1));
+    mod.Spells.Add(Power(0x8B9, "DW_CallToArms", "Call to Arms", SpellType.Power, callEffect, voice, 1));
+    mod.Spells.Add(Power(0x8BB, "DW_MusterAbility", "Muster", SpellType.Ability, musterEffect, equip, 0));
+
+    mod.Messages.Add(Box(0x8BC, "DW_NoFortMessage", "No garrisoned fort answers the call.", "OK"));
+    mod.Messages.Add(Box(0x8BD, "DW_NoOneMessage", "No one answers the call.", "OK"));
+}
+
+MagicEffect ScriptEffect(uint id, string editorId, string name, string scriptName, bool constant)
+{
+    var props = new ExtendedList<ScriptProperty>
+    {
+        ObjectProp("Controller", controller.ToLink())
+    };
+    var flags = MagicEffect.Flag.NoMagnitude | MagicEffect.Flag.NoArea | MagicEffect.Flag.HideInUI | MagicEffect.Flag.NoHitEvent;
+    return new MagicEffect(new FormKey(mod.ModKey, id), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = editorId,
+        Name = name,
+        Flags = flags,
+        BaseCost = 0,
+        CastType = constant ? CastType.ConstantEffect : CastType.FireAndForget,
+        TargetType = TargetType.Self,
+        CastingSoundLevel = SoundLevel.Silent,
+        Archetype = new MagicEffectArchetype
+        {
+            Type = MagicEffectArchetype.TypeEnum.Script
+        },
+        VirtualMachineAdapter = new VirtualMachineAdapter
+        {
+            Version = 5,
+            ObjectFormat = 2,
+            Scripts = new ExtendedList<ScriptEntry>
+            {
+                new()
+                {
+                    Name = scriptName,
+                    Properties = props
+                }
+            }
+        }
+    };
+}
+
+Spell Power(uint id, string editorId, string name, SpellType type, MagicEffect effect, IFormLink<IEquipTypeGetter> equip, int duration)
+{
+    return new Spell(new FormKey(mod.ModKey, id), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = editorId,
+        Name = name,
+        Type = type,
+        CastType = type == SpellType.Ability ? CastType.ConstantEffect : CastType.FireAndForget,
+        TargetType = TargetType.Self,
+        ChargeTime = 0,
+        CastDuration = 0,
+        EquipmentType = new FormLinkNullable<IEquipTypeGetter>(equip.FormKey),
+        Effects = new ExtendedList<Effect>
+        {
+            new()
+            {
+                BaseEffect = new FormLinkNullable<IMagicEffectGetter>(effect.FormKey),
+                Data = new EffectData
+                {
+                    Magnitude = 0,
+                    Area = 0,
+                    Duration = duration
+                }
+            }
+        }
+    };
+}
+
 void WriteFateRecords()
 {
     var playerFaction = Link<IFactionGetter>(skyrim, "PlayerFaction");
@@ -721,9 +1192,11 @@ void WriteFateRecords()
     mod.Messages.Add(Box(0x856, "DW_RaidFateMessage", "The raider is beaten. Decide their fate.", "Servitude", "Slay"));
     mod.Messages.Add(Box(0x857, "DW_HireMessage", "Pay 500 gold to hire two defenders for the fort?", "Pay 500 gold", "Not now"));
 
+    // Nord-templated NPCs keep their human face when SetRace swaps the body.
+    // Beast races therefore spawn as hybrids, so both lists stay non-beast.
     var races = RaceList(0x852, "DW_Races",
         "NordRace", "ImperialRace", "BretonRace", "RedguardRace", "OrcRace",
-        "DarkElfRace", "WoodElfRace", "HighElfRace", "ArgonianRace", "KhajiitRace");
+        "DarkElfRace", "WoodElfRace", "HighElfRace");
     var nonBeast = RaceList(0x853, "DW_NonBeastRaces",
         "NordRace", "ImperialRace", "BretonRace", "RedguardRace", "OrcRace",
         "DarkElfRace", "WoodElfRace", "HighElfRace");
@@ -876,6 +1349,15 @@ void PlaceRaidLine()
         PlaceRaid((uint)(0x872 + i), ranged ? wallGuard : lounger, cellName, spot, males);
         PlaceRaid((uint)(0x878 + i), ranged ? wallGuardF : loungerF, cellName, new P3Float(spot.X + dx * 90f, spot.Y + dy * 90f, spot.Z), females);
     }
+    for (int i = 0; i < 6; i++)
+    {
+        float along = (i - 2.5f) * 180f;
+        var spot = new P3Float(pos.X + px * along + dx * 460f, pos.Y + py * along + dy * 460f, pos.Z);
+        bool ranged = i % 2 == 1;
+        PlaceRaid((uint)(0x898 + i), ranged ? wallGuard : lounger, cellName, spot, males);
+        PlaceRaid((uint)(0x89E + i), ranged ? wallGuardF : loungerF, cellName, new P3Float(spot.X + dx * 90f, spot.Y + dy * 90f, spot.Z), females);
+    }
+    PlaceRally(cellName, new P3Float(pos.X - dx * 350f, pos.Y - dy * 350f, pos.Z));
 }
 
 void PlaceRaid(uint refId, Npc npc, string cellName, P3Float pos, FormList? list = null)

@@ -1,17 +1,32 @@
-Scriptname DW_MainController extends Quest
+Scriptname DW_MainController extends DW_Head
 {
     Dynamic Warlords controller.
 
     Fort Greymoor, once clear, is taken by a named warlord after RespawnDays.
-    Fighters are a mix of gender and race. FemalesOnly (default) forces the
-    boss to be a woman of a non-beast race. She does not die when beaten: she
-    stays down, and the player chooses servitude, alliance, or execution.
+    The loop stays asleep until the player plants a banner. Fighters are a
+    mix of gender and non-beast race. FemalesOnly (default) forces the boss
+    to be a woman. She does not die when beaten: she stays down, and the
+    player chooses servitude, alliance, or execution.
+
+    Servitude gives her a Ring of Dominion and sends a copy of her to the
+    banner. She is not a follower. Call to Arms summons ring wearers who are
+    not followers. Near the fort, or while the hunt is up, they fight. Away
+    from both, they follow for a short while and then return to the banner.
 
     Alliance keeps her at the fort. She is friendly, clears non-essential
     corpses, and will take 500 gold to hire two more friendly fighters.
     Instead of another garrison, a raid spawns outside and attacks once the
     player is near or fast-travels in. Their target is the allied boss.
     A beaten raid boss gets the same choice without Alliance.
+
+    Only one enemy warlord is ever enabled. After she falls, the respawn
+    timer runs out on its own and the next garrison appears wherever the
+    player is standing. A new name will not match a warlord who is still
+    around. Call to Arms is a shout-slot power, once per boss.
+
+    CombatScale (MCM, 1.0 is normal) multiplies the health and damage of
+    spawned fighters and the enemy warlord. Skyrim's difficulty still changes
+    the damage the player deals and takes, and it also scales that health.
 }
 
 ; ---- Properties wired from the Mutagen builder --------------------------------
@@ -32,6 +47,8 @@ Actor Property YardChairF Auto
 Actor Property HallBenchF Auto
 Actor Property BossRefF Auto
 bool Property FemalesOnly = true Auto
+; 1.0 is the normal garrison. 0 means an older save has not set it yet.
+float Property CombatScale = 1.0 Auto
 float Property RespawnDays = 0.25 Auto
 float Property PollHours = 1.0 Auto
 
@@ -62,16 +79,172 @@ bool raidSpawned
 bool raidAttacking
 Actor raidBoss
 string raidBossName
+int raidBossTrait
+bool raidTraitKnown
 bool wakingRaid
 bool downing
 bool fateOpen
 Actor keptFollower
 bool corpsesCleared
 int hires
+bool partyCached
+int cachedParty
+bool callGranted
+bool callSpent
+bool callOnVoice
+bool escorting
+int escortPolls
+bool bannerStarted
+bool bannerCarried
+bool bannerLifted
+bool spawning
+ObjectReference plantedBanner
+Actor[] bannerRoster
+Actor[] swornCache
+int swornListed
+bool hostilesScaled
+int armedDifficulty
+
+
+; The other script on this quest. Filled by the plugin.
+DW_Company Property Company Auto
+
+bool Function GetCallGranted()
+	return callGranted
+EndFunction
+
+Function SetCallGranted(bool value)
+	callGranted = value
+EndFunction
+
+bool Function GetCallSpent()
+	return callSpent
+EndFunction
+
+Function SetCallSpent(bool value)
+	callSpent = value
+EndFunction
+
+bool Function GetCallOnVoice()
+	return callOnVoice
+EndFunction
+
+Function SetCallOnVoice(bool value)
+	callOnVoice = value
+EndFunction
+
+bool Function GetEscorting()
+	return escorting
+EndFunction
+
+Function SetEscorting(bool value)
+	escorting = value
+EndFunction
+
+int Function GetEscortPolls()
+	return escortPolls
+EndFunction
+
+Function SetEscortPolls(int value)
+	escortPolls = value
+EndFunction
+
+bool Function GetBannerStarted()
+	return bannerStarted
+EndFunction
+
+Function SetBannerStarted(bool value)
+	bannerStarted = value
+EndFunction
+
+bool Function GetBannerCarried()
+	return bannerCarried
+EndFunction
+
+Function SetBannerCarried(bool value)
+	bannerCarried = value
+EndFunction
+
+bool Function GetBannerLifted()
+	return bannerLifted
+EndFunction
+
+Function SetBannerLifted(bool value)
+	bannerLifted = value
+EndFunction
+
+ObjectReference Function GetPlantedBanner()
+	return plantedBanner
+EndFunction
+
+Function SetPlantedBanner(ObjectReference value)
+	plantedBanner = value
+EndFunction
+
+Actor[] Function GetBannerRoster()
+	return bannerRoster
+EndFunction
+
+Function SetBannerRoster(Actor[] value)
+	bannerRoster = value
+EndFunction
+
+Function SetRosterAt(int index, Actor who)
+	if bannerRoster && index >= 0 && index < bannerRoster.Length
+		bannerRoster[index] = who
+	endif
+EndFunction
+
+Actor[] Function GetSwornCache()
+	return swornCache
+EndFunction
+
+Function SetSwornCache(Actor[] value)
+	swornCache = value
+EndFunction
+
+Function SetSwornAt(int index, Actor who)
+	if swornCache && index >= 0 && index < swornCache.Length
+		swornCache[index] = who
+	endif
+EndFunction
+
+int Function GetSwornListed()
+	return swornListed
+EndFunction
+
+Function SetSwornListed(int value)
+	swornListed = value
+EndFunction
+
+bool Function GetOccupied()
+	return occupied
+EndFunction
+
+bool Function GetHuntShown()
+	return huntShown
+EndFunction
+
+bool Function GetAlliance()
+	return alliance
+EndFunction
+
+bool Function GetDowning()
+	return downing
+EndFunction
+
+bool Function GetFateOpen()
+	return fateOpen
+EndFunction
 
 Event OnInit()
+	AdoptBearers()
+	GrantCallKit()
+	SettleBanner()
+	EnforceOneWarlord()
+	ScrubBeastRaces()
 	if !helloShown
-		Debug.Notification("Dynamic Warlords loaded.")
+		Debug.Notification("Plant your banner.")
 		Debug.Trace("[DW] OnInit: controller started.")
 		helloShown = true
 	endif
@@ -81,6 +254,14 @@ Event OnInit()
 EndEvent
 
 Function OnGameReload()
+	AdoptBearers()
+	GrantCallKit()
+	SettleBanner()
+	EnforceOneWarlord()
+	ScrubBeastRaces()
+	RecoverOccupation()
+	GetCombatScale()
+	NoteDifficulty()
 	Debug.Trace("[DW] OnGameReload.")
 	StartPoll()
 	if !watchNotified
@@ -94,6 +275,7 @@ Function OnPlayerLocationChange(Location akOldLoc, Location akNewLoc)
 	StartPoll()
 	Note("moved to " + LocName(akNewLoc) + ". " + StatusText())
 	Tick()
+	PromoteEscort()
 EndFunction
 
 bool Function IsFortLocation(Location loc)
@@ -118,6 +300,7 @@ Event OnUpdateGameTime()
 EndEvent
 
 Event OnUpdate()
+	NoteDifficulty()
 	if !pollNoted
 		pollNoted = true
 		Note("poll running. " + StatusText())
@@ -126,21 +309,17 @@ Event OnUpdate()
 	if heartbeat >= 12
 		heartbeat = 0
 		Debug.Trace("[DW] heartbeat " + StatusText())
+		if plantedBanner && !bannerCarried
+			FormList marching = ActiveMuster()
+			if !marching || marching.GetSize() < 1
+				GatherHome()
+			endif
+		endif
 	endif
 	Tick()
+	AdvanceMuster()
 	RegisterForSingleUpdate(5.0)
 EndEvent
-
-string Function LocName(Location loc)
-	if !loc
-		return "none"
-	endif
-	string name = loc.GetName()
-	if name == ""
-		return "unnamed " + loc.GetFormID()
-	endif
-	return name
-EndFunction
 
 string Function StatusText()
 	string cleared = "no"
@@ -246,15 +425,12 @@ bool Function FortIsClear()
 	return false
 EndFunction
 
-Function Note(string msg)
-	Debug.Trace("[DW] " + msg)
-	Debug.Notification("DW: " + msg)
-EndFunction
-
-; ---- Phase 1 core loop --------------------------------------------------------
 Function Tick()
 	if !TargetLocation
 		Debug.Trace("[DW] Tick: TargetLocation missing.")
+		return
+	endif
+	if !bannerStarted
 		return
 	endif
 	if fateOpen || downing
@@ -273,16 +449,6 @@ Function Tick()
 	endif
 
 	if waitingToRespawn
-		Actor waitingPlayer = Game.GetPlayer()
-		if waitingPlayer && IsFortLocation(waitingPlayer.GetCurrentLocation())
-			int stillHere = CountHostiles(waitingPlayer)
-			if stillHere > 0
-				waitingToRespawn = false
-				emptyScans = 0
-				Note("wait cancelled, hostiles=" + stillHere)
-				return
-			endif
-		endif
 		TryRepopulate()
 		return
 	endif
@@ -327,6 +493,8 @@ Function CheckBossDown()
 	if liveBoss.IsDead()
 		Debug.Trace("[DW] Warlord died outright: " + bossName)
 		FinishHunt()
+		ReleaseMuster()
+		RestoreCall()
 		liveBoss = None
 		occupied = false
 		DismissGarrison()
@@ -344,33 +512,12 @@ Function BeginWait(string reason)
 EndFunction
 
 Function TryRepopulate()
-	if !waitingToRespawn || occupied || alliance
+	if spawning || !waitingToRespawn || occupied || alliance
 		return
 	endif
 	float elapsed = Utility.GetCurrentGameTime() - clearedAtGameTime
 	if elapsed + 0.002 < RespawnDays
 		return
-	endif
-	Actor player = Game.GetPlayer()
-	if !player
-		return
-	endif
-	if IsFortLocation(player.GetCurrentLocation())
-		if !respawnReadyNotified
-			respawnReadyNotified = true
-			Note("leave the fort. the garrison moves in behind you.")
-		endif
-		return
-	endif
-	if BossRef
-		float dist = player.GetDistance(BossRef)
-		if dist > 100.0 && dist < 12000.0
-			if !respawnReadyNotified
-				respawnReadyNotified = true
-				Note("garrison waits until you are farther away. dist=" + dist)
-			endif
-			return
-		endif
 	endif
 	Occupy()
 EndFunction
@@ -379,18 +526,100 @@ Function SetFemalesOnly(bool enabled)
 	FemalesOnly = enabled
 EndFunction
 
+float Function GetCombatScale()
+	if CombatScale <= 0.0
+		CombatScale = 1.0
+	elseif CombatScale < 0.25
+		CombatScale = 0.25
+	elseif CombatScale > 3.0
+		CombatScale = 3.0
+	endif
+	return CombatScale
+EndFunction
+
+Function SetCombatScale(float scale)
+	if scale < 0.25
+		scale = 0.25
+	endif
+	if scale > 3.0
+		scale = 3.0
+	endif
+	CombatScale = scale
+	if !spawning && !downing && !fateOpen
+		RescaleHostiles()
+	endif
+	Debug.Trace("[DW] combat scale " + CombatScale + " difficulty " + Game.GetDifficulty())
+EndFunction
+
+Function NoteDifficulty()
+	int now = Game.GetDifficulty()
+	if hostilesScaled && now == armedDifficulty
+		return
+	endif
+	if spawning || downing || fateOpen
+		return
+	endif
+	armedDifficulty = now
+	hostilesScaled = true
+	RescaleHostiles()
+EndFunction
+
 Function Occupy()
-	occupationRank += 1
+	if spawning || occupied || alliance
+		return
+	endif
+	spawning = true
 	huntShown = false
 	wakingRaid = false
-	DismissGarrison()
-	WakeActive()
+	; The fort ref is reused. Clear it before the new wake so Dismiss can
+	; put the previous body down.
+	liveBoss = None
+	Dismiss(BossRef)
+	Dismiss(BossRefF)
+	RefreshParty()
+	fighters = 0
+	int bossWoke = WakeMixed(BossRef, BossRefF, true)
+	if bossWoke < 1 || !liveBoss || liveBoss.IsDead() || liveBoss.IsDisabled()
+		spawning = false
+		liveBoss = None
+		DismissFighters()
+		Debug.Trace("[DW] warlord did not rise. Garrison will retry.")
+		return
+	endif
+	occupationRank += 1
 	waitingToRespawn = false
 	occupied = true
 	alliance = false
 	clearedAtGameTime = 0.0
 	TargetLocation.SetCleared(false)
+	; Objective goes up with the warlord. The rest of the garrison fills in
+	; after, so a slow or stalled fighter wake cannot hide the quest.
+	TryBeginHunt()
+	DismissFighters()
+	WakeActive()
+	EnforceOneWarlord()
+	spawning = false
 	Note(TookNote())
+EndFunction
+
+Function RecoverOccupation()
+	spawning = false
+	downing = false
+	fateOpen = false
+	if alliance || !occupied
+		return
+	endif
+	if liveBoss && !liveBoss.IsDead() && !liveBoss.IsDisabled()
+		TryBeginHunt()
+		return
+	endif
+	Debug.Trace("[DW] occupied fort has no warlord. Starting the garrison again.")
+	occupied = false
+	liveBoss = None
+	huntShown = false
+	DismissGarrison()
+	waitingToRespawn = true
+	clearedAtGameTime = Utility.GetCurrentGameTime() - RespawnDays
 EndFunction
 
 string Function TookNote()
@@ -398,13 +627,11 @@ string Function TookNote()
 EndFunction
 
 Function WakeActive()
-	fighters = 0
 	fighters += WakeMixed(WallEast, WallEastF, false)
 	fighters += WakeMixed(WallWest, WallWestF, false)
 	fighters += WakeMixed(YardFire, YardFireF, false)
 	fighters += WakeMixed(YardChair, YardChairF, false)
 	fighters += WakeMixed(HallBench, HallBenchF, false)
-	fighters += WakeMixed(BossRef, BossRefF, true)
 	fighters += WakeMixedReinforcements()
 EndFunction
 
@@ -432,11 +659,16 @@ int Function WakeMixed(Actor male, Actor female, bool isBoss)
 	endif
 	if other && other != keptFollower
 		Dismiss(other)
+		Utility.Wait(0.1)
 	endif
 	if !pick || pick == keptFollower
 		return 0
 	endif
-	return Wake(pick, isBoss, woman)
+	int woken = Wake(pick, isBoss, woman)
+	if woken > 0
+		Utility.Wait(0.15)
+	endif
+	return woken
 EndFunction
 
 int Function WakeMixedReinforcements()
@@ -470,8 +702,22 @@ int Function Wake(Actor garrison, bool isBoss, bool woman)
 	if garrison.IsDead()
 		garrison.Resurrect()
 	endif
+	garrison.Reset()
 	garrison.MoveToMyEditorLocation()
-	ApplyRace(garrison, isBoss)
+	; Reset enables the actor and can rebuild the skeleton. Put that model
+	; away again before SetRace or a head swap. HDT-SMP crashes if those run
+	; while it is still walking the old body. A warlord still has to rise:
+	; skipping her left fighters in the fort and no quest.
+	bool safe = ModelIsDown(garrison)
+	if !safe && !isBoss
+		Debug.Trace("[DW] Wake skipped, model still loaded.")
+		return 0
+	endif
+	if safe
+		ApplyRace(garrison, isBoss)
+	elseif isBoss
+		Debug.Trace("[DW] boss body stayed loaded. Keeping the current race.")
+	endif
 	ScaleActor(garrison, isBoss)
 	if isBoss && wakingRaid
 		raidBoss = garrison
@@ -491,45 +737,118 @@ int Function Wake(Actor garrison, bool isBoss, bool woman)
 			garrison.SetDisplayName(bossName, true)
 		endif
 	endif
-	garrison.EnableNoWait(false)
+	if safe
+		ApplyHair(garrison, woman)
+	endif
+	RaiseModel(garrison)
+	if garrison && garrison.IsDisabled()
+		Utility.Wait(0.1)
+	endif
+	if !garrison || garrison.IsDisabled() || garrison.IsDead()
+		if isBoss && wakingRaid && raidBoss == garrison
+			raidBoss = None
+		elseif isBoss && liveBoss == garrison
+			liveBoss = None
+		endif
+		Debug.Trace("[DW] Wake enable failed.")
+		return 0
+	endif
 	garrison.EvaluatePackage()
+	if safe
+		CorrectBeastBody(garrison)
+	endif
 	return 1
 EndFunction
 
-Function HoldDown(Actor garrison)
-	ActorBase base = garrison.GetActorBase()
-	if base
-		base.SetEssential(true)
-		base.SetProtected(false)
-	endif
-	garrison.SetNoBleedoutRecovery(true)
-EndFunction
-
-Function ApplyRace(Actor garrison, bool isBoss)
-	FormList list = None
-	if isBoss && FemalesOnly
-		list = NonBeastRaces()
-	else
-		list = AllRaces()
-	endif
-	if !list || list.GetSize() <= 0
-		return
-	endif
-	Race picked = list.GetAt(Utility.RandomInt(0, list.GetSize() - 1)) as Race
-	if picked
-		garrison.SetRace(picked)
-	endif
-EndFunction
-
 int Function ExtraCount()
-	int extra = occupationRank - 1
-	if extra < 0
-		extra = 0
+	; Five stand on the fixed posts. This is the rest of the squad.
+	; Rank and the player's party both add bodies. Four list slots stay
+	; disabled so an allied warlord can still hire.
+	int extra = 8 + (occupationRank - 1) + (PartySize() * 2)
+	if extra < 8
+		extra = 8
 	endif
-	if extra > 7
-		extra = 7
+	int cap = ReinforcementSlots() - 4
+	if cap < 8
+		cap = ReinforcementSlots()
+	endif
+	if extra > cap
+		extra = cap
 	endif
 	return extra
+EndFunction
+
+Function RefreshParty()
+	cachedParty = CountFollowers()
+	partyCached = true
+	Debug.Trace("[DW] party size " + cachedParty)
+EndFunction
+
+int Function PartySize()
+	if !partyCached
+		RefreshParty()
+	endif
+	return cachedParty
+EndFunction
+
+int Function CountFollowers()
+	Actor player = Game.GetPlayer()
+	if !player
+		return 0
+	endif
+	Faction followers = FollowerFaction()
+	Cell[] cells = new Cell[5]
+	int n = 0
+	n = PushCell(cells, n, player.GetParentCell())
+	n = PushCell(cells, n, CellOf(BossRef))
+	n = PushCell(cells, n, CellOf(WallEast))
+	n = PushCell(cells, n, CellOf(HallBench))
+	n = PushCell(cells, n, CellOf(YardFire))
+	int count = 0
+	int i = 0
+	while i < n
+		count += CountFollowersIn(cells[i], player, followers)
+		i += 1
+	endwhile
+	return count
+EndFunction
+
+int Function CountFollowersIn(Cell here, Actor player, Faction followers)
+	if !here
+		return 0
+	endif
+	int refKind = 62
+	int n = here.GetNumRefs(62)
+	if n <= 0
+		refKind = 43
+		n = here.GetNumRefs(43)
+	endif
+	int count = 0
+	int i = 0
+	while i < n
+		Actor who = here.GetNthRef(i, refKind) as Actor
+		if IsPartyMember(who, player, followers)
+			count += 1
+		endif
+		i += 1
+	endwhile
+	return count
+EndFunction
+
+bool Function IsPartyMember(Actor who, Actor player, Faction followers)
+	if !who || who == player || who.IsDead() || who.IsDisabled()
+		return false
+	endif
+	if who == keptFollower || who == allyBoss || who == liveBoss || who == raidBoss
+		return false
+	endif
+	if who.IsPlayerTeammate()
+		return true
+	endif
+	if followers && who.IsInFaction(followers)
+		return true
+	endif
+	return false
 EndFunction
 
 Function DismissList(int listId)
@@ -546,18 +865,22 @@ Function DismissList(int listId)
 EndFunction
 
 Function DismissGarrison()
+	DismissFighters()
+	Dismiss(BossRef)
+	Dismiss(BossRefF)
+EndFunction
+
+Function DismissFighters()
 	Dismiss(WallEast)
 	Dismiss(WallWest)
 	Dismiss(YardFire)
 	Dismiss(YardChair)
 	Dismiss(HallBench)
-	Dismiss(BossRef)
 	Dismiss(WallEastF)
 	Dismiss(WallWestF)
 	Dismiss(YardFireF)
 	Dismiss(YardChairF)
 	Dismiss(HallBenchF)
-	Dismiss(BossRefF)
 	DismissList(0x00000832)
 	DismissList(0x00000833)
 EndFunction
@@ -574,7 +897,7 @@ EndFunction
 
 Function Dismiss(Actor garrison)
 	if garrison && garrison != keptFollower
-		garrison.DisableNoWait(false)
+		DropModel(garrison)
 	endif
 EndFunction
 
@@ -589,44 +912,96 @@ float Function RankScale()
 	return 1.0 + ((rank - 1) * 0.30)
 EndFunction
 
-Function ScaleActor(Actor garrison, bool isBoss)
-	float scale = RankScale()
-	float healthMult = scale
-	float damageMult = scale
-	float speed = 100.0 + ((occupationRank - 1) * 3.0)
-	if speed > 124.0
-		speed = 124.0
+float Function ThreatScale()
+	int followers = PartySize()
+	int level = 1
+	Actor player = Game.GetPlayer()
+	if player
+		level = player.GetLevel()
+	endif
+	if level < 1
+		level = 1
+	endif
+	; The previous line sat near double damage plus a large skill bump, which
+	; was deleting players in one hit. Stay near the bandit template.
+	float threat = RankScale() * (0.95 + (followers * 0.20) + ((level - 1) * 0.008))
+	if threat < 0.75
+		threat = 0.75
+	endif
+	if threat > 1.75
+		threat = 1.75
+	endif
+	return threat
+EndFunction
+
+Function ScaleActor(Actor garrison, bool isBoss, bool fillHealth = true)
+	if !garrison
+		return
+	endif
+	int followers = PartySize()
+	float threat = ThreatScale()
+	float healthMult = 1.20 + ((threat - 1.0) * 0.40)
+	float damageMult = threat
+	float speed = 100.0 + ((occupationRank - 1) * 2.0) + (followers * 1.5)
+	if speed > 118.0
+		speed = 118.0
 	endif
 	if speed < 100.0
 		speed = 100.0
 	endif
+	int trait = bossTrait
+	if raidTraitKnown && raidBoss && garrison == raidBoss
+		trait = raidBossTrait
+	endif
 	if isBoss
-		healthMult = scale * 1.65
-		if bossTrait == 0 || bossTrait == 11
+		healthMult *= 1.65
+		if trait == 0 || trait == 11
 			healthMult *= 1.25
-		elseif bossTrait == 3 || bossTrait == 9
+		elseif trait == 3 || trait == 9
 			healthMult *= 1.15
-		elseif bossTrait == 5
+		elseif trait == 5
 			healthMult *= 1.20
-			damageMult *= 1.20
-		elseif bossTrait == 6
+			damageMult *= 1.08
+		elseif trait == 6
 			healthMult *= 1.10
-		elseif bossTrait == 7
+		elseif trait == 7
 			healthMult *= 1.10
 		endif
-		if bossTrait == 1
-			damageMult *= 1.35
-		elseif bossTrait == 4 || bossTrait == 7
-			damageMult *= 1.15
-		elseif bossTrait == 8
-			damageMult *= 1.20
-		elseif bossTrait == 10
-			damageMult *= 1.25
-		elseif bossTrait == 11
+		if trait == 1
 			damageMult *= 1.10
+		elseif trait == 4 || trait == 7
+			damageMult *= 1.05
+		elseif trait == 8
+			damageMult *= 1.06
+		elseif trait == 10
+			damageMult *= 1.08
+		elseif trait == 11
+			damageMult *= 1.04
 		endif
-		if bossTrait == 2
+		if damageMult > 1.9
+			damageMult = 1.9
+		endif
+		if trait == 2
 			speed = 140.0
+		endif
+	endif
+	; Built-in threat stops at the cap above. The slider, and the game's
+	; difficulty for health, are applied after that on purpose.
+	float scale = GetCombatScale()
+	healthMult *= scale * GameHealthScale()
+	damageMult *= scale
+	float pct = 1.0
+	if !fillHealth
+		float cur = garrison.GetActorValue("Health")
+		float maxh = garrison.GetActorValueMax("Health")
+		if maxh > 1.0
+			pct = cur / maxh
+			if pct < 0.0
+				pct = 0.0
+			endif
+			if pct > 1.0
+				pct = 1.0
+			endif
 		endif
 	endif
 	float baseHealth = garrison.GetBaseActorValue("Health")
@@ -642,26 +1017,73 @@ Function ScaleActor(Actor garrison, bool isBoss)
 	if delta > 1.0 || delta < -1.0
 		garrison.ModActorValue("Health", delta)
 	endif
-	garrison.SetActorValue("Health", want)
+	garrison.SetActorValue("Health", want * pct)
 	garrison.SetActorValue("AttackDamageMult", damageMult)
-	if isBoss || occupationRank > 1
-		float skill = (occupationRank - 1) * 8.0
-		if skill < 0.0
-			skill = 0.0
-		endif
-		garrison.SetActorValue("OneHanded", garrison.GetBaseActorValue("OneHanded") + skill)
-		garrison.SetActorValue("TwoHanded", garrison.GetBaseActorValue("TwoHanded") + skill)
-		garrison.SetActorValue("Block", garrison.GetBaseActorValue("Block") + skill)
-		float marks = skill
-		if isBoss && bossTrait == 4
-			marks += 25.0
-		endif
-		garrison.SetActorValue("Marksman", garrison.GetBaseActorValue("Marksman") + marks)
-		garrison.SetActorValue("SpeedMult", speed)
+	float skill = 8.0 + ((occupationRank - 1) * 3.0) + (followers * 2.0)
+	if skill < 8.0
+		skill = 8.0
 	endif
+	if skill > 24.0
+		skill = 24.0
+	endif
+	garrison.SetActorValue("OneHanded", garrison.GetBaseActorValue("OneHanded") + skill)
+	garrison.SetActorValue("TwoHanded", garrison.GetBaseActorValue("TwoHanded") + skill)
+	garrison.SetActorValue("Block", garrison.GetBaseActorValue("Block") + skill)
+	float marks = skill
+	if isBoss && trait == 4
+		marks += 8.0
+	endif
+	garrison.SetActorValue("Marksman", garrison.GetBaseActorValue("Marksman") + marks)
+	garrison.SetActorValue("SpeedMult", speed)
 EndFunction
 
-string Function RollName(bool woman)
+Function RescaleHostiles()
+	if occupied && !alliance
+		RescaleIfUp(liveBoss, true)
+		RescaleIfUp(WallEast, false)
+		RescaleIfUp(WallWest, false)
+		RescaleIfUp(YardFire, false)
+		RescaleIfUp(YardChair, false)
+		RescaleIfUp(HallBench, false)
+		RescaleIfUp(WallEastF, false)
+		RescaleIfUp(WallWestF, false)
+		RescaleIfUp(YardFireF, false)
+		RescaleIfUp(YardChairF, false)
+		RescaleIfUp(HallBenchF, false)
+		RescaleList(0x00000832)
+		RescaleList(0x00000833)
+	endif
+	if raidSpawned
+		RescaleIfUp(raidBoss, true)
+		RescaleList(0x0000085B)
+		RescaleList(0x0000085C)
+	endif
+	Debug.Trace("[DW] rescaled hostiles. strength " + GetCombatScale() + " health x" + GameHealthScale())
+EndFunction
+
+Function RescaleIfUp(Actor who, bool isBoss)
+	if !who || who.IsDisabled() || who.IsDead() || who == keptFollower || who == allyBoss
+		return
+	endif
+	if IsSwornActor(who)
+		return
+	endif
+	ScaleActor(who, isBoss, false)
+EndFunction
+
+Function RescaleList(int listId)
+	FormList refs = Game.GetFormFromFile(listId, "DynamicWarlords.esp") as FormList
+	if !refs
+		return
+	endif
+	int i = 0
+	while i < refs.GetSize()
+		RescaleIfUp(refs.GetAt(i) as Actor, false)
+		i += 1
+	endwhile
+EndFunction
+
+string Function RollName(bool woman, bool forBoss = true)
 	string[] first
 	if woman
 		first = FemaleNames()
@@ -669,80 +1091,108 @@ string Function RollName(bool woman)
 		first = MaleNames()
 	endif
 	string[] epithet = Epithets()
+	int[] traits = EpithetTraits()
+	int firstCount = first.Length
+	int epithetCount = epithet.Length
+	if traits.Length < epithetCount
+		epithetCount = traits.Length
+	endif
+	if firstCount < 1 || epithetCount < 1
+		if forBoss
+			bossTrait = 0
+			lastBossName = "the Nameless"
+		endif
+		return "the Nameless"
+	endif
+	int fi0 = Utility.RandomInt(0, firstCount - 1)
+	int ei0 = Utility.RandomInt(0, epithetCount - 1)
 	int guard = 0
+	int limit = firstCount
+	if limit > 48
+		limit = 48
+	endif
 	string rolled = ""
-	while guard < 6
-		int fi = Utility.RandomInt(0, first.Length - 1)
-		int ei = Utility.RandomInt(0, epithet.Length - 1)
+	int trait = 0
+	while guard < limit
+		int fi = (fi0 + guard) % firstCount
+		int ei = (ei0 + guard) % epithetCount
 		rolled = first[fi] + " " + epithet[ei]
-		bossTrait = ei
-		if rolled != lastBossName
-			lastBossName = rolled
+		trait = traits[ei]
+		if !NameTaken(rolled)
+			if forBoss
+				bossTrait = trait
+				lastBossName = rolled
+			endif
 			return rolled
 		endif
 		guard += 1
 	endwhile
-	lastBossName = rolled
-	return rolled
+	int eiScan = 0
+	while eiScan < epithetCount
+		int ei = (ei0 + eiScan) % epithetCount
+		rolled = first[fi0] + " " + epithet[ei]
+		trait = traits[ei]
+		if !NameTaken(rolled)
+			if forBoss
+				bossTrait = trait
+				lastBossName = rolled
+			endif
+			return rolled
+		endif
+		eiScan += 1
+	endwhile
+	int suffix = 2
+	string base = rolled
+	string unique = base + " " + suffix
+	while suffix < 9 && NameTaken(unique)
+		suffix += 1
+		unique = base + " " + suffix
+	endwhile
+	if forBoss
+		bossTrait = trait
+		lastBossName = unique
+	endif
+	Debug.Trace("[DW] name distinguished " + unique)
+	return unique
 EndFunction
 
-string[] Function FemaleNames()
-	string[] names = new string[16]
-	names[0] = "Hrolda"
-	names[1] = "Brynja"
-	names[2] = "Signe"
-	names[3] = "Ragnhild"
-	names[4] = "Vigdis"
-	names[5] = "Thora"
-	names[6] = "Alfhild"
-	names[7] = "Ylva"
-	names[8] = "Torunn"
-	names[9] = "Svanhild"
-	names[10] = "Ingifr"
-	names[11] = "Disa"
-	names[12] = "Katla"
-	names[13] = "Liv"
-	names[14] = "Eirika"
-	names[15] = "Helga"
-	return names
-EndFunction
-
-string[] Function MaleNames()
-	string[] names = new string[16]
-	names[0] = "Krag"
-	names[1] = "Torvik"
-	names[2] = "Hrogar"
-	names[3] = "Brogar"
-	names[4] = "Halvar"
-	names[5] = "Jorund"
-	names[6] = "Skuli"
-	names[7] = "Vidar"
-	names[8] = "Hakon"
-	names[9] = "Ivar"
-	names[10] = "Njall"
-	names[11] = "Leif"
-	names[12] = "Arne"
-	names[13] = "Calder"
-	names[14] = "Stenvar"
-	names[15] = "Ulf"
-	return names
-EndFunction
-
-string[] Function Epithets()
-	string[] names = new string[12]
-	names[0] = "the Bloodied"
-	names[1] = "the Flayer"
-	names[2] = "the Swift"
-	names[3] = "the Warded"
-	names[4] = "the Hunter"
-	names[5] = "the Brute"
-	names[6] = "the Pale"
-	names[7] = "the Red"
-	names[8] = "the Thorn"
-	names[9] = "the Ashen"
-	names[10] = "the Grinning"
-	names[11] = "the Iron"
-	return names
+bool Function NameTaken(string name)
+	if name == ""
+		return true
+	endif
+	if name == lastBossName || name == bossName
+		return true
+	endif
+	if alliance && name == allyName
+		return true
+	endif
+	if raidSpawned && name == raidBossName
+		return true
+	endif
+	if LivingName(liveBoss, name) || LivingName(allyBoss, name) || LivingName(raidBoss, name) || LivingName(keptFollower, name)
+		return true
+	endif
+	FormList bearers = BannerBearers()
+	if bearers
+		int i = 0
+		int n = bearers.GetSize()
+		while i < n
+			if LivingName(bearers.GetAt(i) as Actor, name)
+				return true
+			endif
+			i += 1
+		endwhile
+	endif
+	if bannerRoster
+		int j = 0
+		while j < bannerRoster.Length
+			if LivingName(bannerRoster[j], name)
+				return true
+			endif
+			j += 1
+		endwhile
+	endif
+	return false
 EndFunction
 
 Actor Function GetLiveBoss()
@@ -756,10 +1206,6 @@ string Function GetBossName()
 	return bossName
 EndFunction
 
-DW_Hunt Function HuntQuest()
-	return Game.GetFormFromFile(0x00000822, "DynamicWarlords.esp") as DW_Hunt
-EndFunction
-
 Function FinishHunt()
 	DW_Hunt hunt = HuntQuest()
 	if hunt
@@ -769,21 +1215,7 @@ Function FinishHunt()
 EndFunction
 
 Function TryBeginHunt()
-	if huntShown || !liveBoss || liveBoss.IsDead() || liveBoss.IsBleedingOut()
-		return
-	endif
-	Actor player = Game.GetPlayer()
-	if !player
-		return
-	endif
-	bool close = IsFortLocation(player.GetCurrentLocation())
-	if !close
-		float dist = player.GetDistance(liveBoss)
-		if dist > 100.0 && dist < 6000.0
-			close = true
-		endif
-	endif
-	if !close
+	if huntShown || !liveBoss || liveBoss.IsDead() || liveBoss.IsBleedingOut() || liveBoss.IsDisabled()
 		return
 	endif
 	if bossName == ""
@@ -796,13 +1228,19 @@ Function TryBeginHunt()
 		return
 	endif
 	if !hunt.Begin()
-		return
+		if hunt.IsRunning()
+			hunt.Stop()
+		endif
+		hunt.Reset()
+		if !hunt.Begin()
+			Debug.Trace("[DW] hunt begin failed for " + bossName)
+			return
+		endif
 	endif
 	huntShown = true
 	Debug.Trace("[DW] hunt marked " + bossName + " rank " + occupationRank)
 EndFunction
 
-; ---- Defeat and fate ----------------------------------------------------------
 Function OnBossActivate(Actor who)
 	if !who
 		return
@@ -827,7 +1265,10 @@ Function OnBossDown(Actor who)
 	if !raid && who != liveBoss
 		return
 	endif
+	; Set this before anything that waits. ReleaseMuster moves actors, and a
+	; second bleedout event during that wait was swearing the same boss twice.
 	downing = true
+	ReleaseMuster()
 	who.SetNoBleedoutRecovery(true)
 	who.StopCombat()
 	if !raid
@@ -836,6 +1277,7 @@ Function OnBossDown(Actor who)
 	Utility.Wait(1.2)
 	if !who || who.IsDead()
 		downing = false
+		RestoreCall()
 		if raid
 			EndAlliance()
 			BeginWait("Raid boss died.")
@@ -881,7 +1323,19 @@ Function OnBossDown(Actor who)
 EndFunction
 
 Function ResolveServitude(Actor who, bool fromRaid)
-	Recruit(who)
+	if !who
+		return
+	endif
+	string name = who.GetDisplayName()
+	Actor sworn = SwearDominion(who)
+	if !sworn
+		if !plantedBanner || bannerCarried
+			Debug.Notification("Plant your banner before she can swear.")
+		else
+			Debug.Notification("The oath fails.")
+		endif
+		return
+	endif
 	if fromRaid
 		EndAlliance()
 	else
@@ -889,11 +1343,13 @@ Function ResolveServitude(Actor who, bool fromRaid)
 		liveBoss = None
 		occupied = false
 	endif
-	Debug.Notification(who.GetDisplayName() + " swears to serve you.")
+	RestoreCall()
+	Debug.Notification(name + " accepts the Ring of Dominion.")
 	BeginWait("Servitude.")
 EndFunction
 
 Function ResolveAlliance(Actor who)
+	ReleaseMuster()
 	MakePeaceful(who, false)
 	ActorBase base = who.GetActorBase()
 	if base
@@ -915,11 +1371,13 @@ Function ResolveAlliance(Actor who)
 	raidSpawned = false
 	raidAttacking = false
 	raidAtGameTime = Utility.GetCurrentGameTime() + RespawnDays
+	RestoreCall()
 	Debug.Notification(allyName + " holds the fort for you. Speak to her to hire guards.")
 	Note("alliance with " + allyName + ". raid in " + (RespawnDays * 24.0) + "h.")
 EndFunction
 
 Function ResolveSlay(Actor who, bool fromRaid)
+	ReleaseMuster()
 	string name = who.GetDisplayName()
 	ExecuteVictim(who)
 	if fromRaid
@@ -929,25 +1387,265 @@ Function ResolveSlay(Actor who, bool fromRaid)
 		liveBoss = None
 		occupied = false
 	endif
+	RestoreCall()
 	Debug.Notification("You execute " + name + ".")
 	BeginWait("Executed.")
+EndFunction
+
+Function GrantCallKit()
+	if Company
+		Company.GrantCallKit()
+	endif
+EndFunction
+
+Function SyncCallPower()
+	if Company
+		Company.SyncCallPower()
+	endif
+EndFunction
+
+Function SpendCall(bool holdUntilBoss = true)
+	if Company
+		Company.SpendCall(holdUntilBoss)
+	endif
+EndFunction
+
+Function RestoreCall()
+	if Company
+		Company.RestoreCall()
+	endif
+EndFunction
+
+Function ToggleBanner()
+	if Company
+		Company.ToggleBanner()
+	endif
+EndFunction
+
+Function RaiseBanner(Actor player)
+	if Company
+		Company.RaiseBanner(player)
+	endif
+EndFunction
+
+Function SettleBanner()
+	if Company
+		Company.SettleBanner()
+	endif
+EndFunction
+
+bool Function SpotAllowsBanner(Actor player)
+	if Company
+		return Company.SpotAllowsBanner(player)
+	endif
+	return false
+EndFunction
+
+Actor Function SwearDominion(Actor who)
+	if Company
+		return Company.SwearDominion(who)
+	endif
+	return None
+EndFunction
+
+Function CallToArms()
+	if Company
+		Company.CallToArms()
+	endif
+EndFunction
+
+bool Function WarlordEventActive()
+	if Company
+		return Company.WarlordEventActive()
+	endif
+	return false
+EndFunction
+
+ObjectReference Function MusterRally()
+	if Company
+		return Company.MusterRally()
+	endif
+	return None
+EndFunction
+
+Actor Function MusterEnemy()
+	if Company
+		return Company.MusterEnemy()
+	endif
+	return None
+EndFunction
+
+Function ReleaseMuster()
+	if Company
+		Company.ReleaseMuster()
+	endif
+EndFunction
+
+Function GatherHome()
+	if Company
+		Company.GatherHome()
+	endif
+EndFunction
+
+Function SendHome(Actor who, int slot)
+	if Company
+		Company.SendHome(who, slot)
+	endif
+EndFunction
+
+Function AdvanceMuster()
+	if Company
+		Company.AdvanceMuster()
+	endif
+EndFunction
+
+Function PromoteEscort()
+	if Company
+		Company.PromoteEscort()
+	endif
+EndFunction
+
+Function TickEscort(FormList active)
+	if Company
+		Company.TickEscort(active)
+	endif
+EndFunction
+
+Function PursueBoss(Actor who)
+	if Company
+		Company.PursueBoss(who)
+	endif
+EndFunction
+
+bool Function SameCellFoe(Actor who, Actor foe)
+	if Company
+		return Company.SameCellFoe(who, foe)
+	endif
+	return false
+EndFunction
+
+Actor Function NearbyFoe(Actor who, Actor boss)
+	if Company
+		return Company.NearbyFoe(who, boss)
+	endif
+	return None
+EndFunction
+
+Function AdoptBearers()
+	if Company
+		Company.AdoptBearers()
+	endif
+EndFunction
+
+Function CalmSworn(Actor who)
+	if Company
+		Company.CalmSworn(who)
+	endif
+EndFunction
+
+bool Function RememberBearer(Actor who)
+	if Company
+		return Company.RememberBearer(who)
+	endif
+	return false
+EndFunction
+
+ActorBase Function ClaimSwornBase(Actor who)
+	if Company
+		return Company.ClaimSwornBase(who)
+	endif
+	return None
+EndFunction
+
+bool Function BaseInUse(ActorBase candidate)
+	if Company
+		return Company.BaseInUse(candidate)
+	endif
+	return false
+EndFunction
+
+int Function ListSworn()
+	if Company
+		return Company.ListSworn()
+	endif
+	return 0
+EndFunction
+
+Function AddListedSworn(Actor who)
+	if Company
+		Company.AddListedSworn(who)
+	endif
+EndFunction
+
+Actor Function ListedSworn(int index)
+	if Company
+		return Company.ListedSworn(index)
+	endif
+	return None
+EndFunction
+
+bool Function RenameSworn(Actor who, string name)
+	if Company
+		return Company.RenameSworn(who, name)
+	endif
+	return false
+EndFunction
+
+bool Function RandomizeSwornName(Actor who)
+	if Company
+		return Company.RandomizeSwornName(who)
+	endif
+	return false
+EndFunction
+
+Actor Function RandomizeSwornAppearance(Actor who)
+	if Company
+		return Company.RandomizeSwornAppearance(who)
+	endif
+	return None
+EndFunction
+
+Actor Function EnsureUniqueSworn(Actor who)
+	if Company
+		return Company.EnsureUniqueSworn(who)
+	endif
+	return None
+EndFunction
+
+bool Function SwapBearer(Actor oldWho, Actor newWho)
+	if Company
+		return Company.SwapBearer(oldWho, newWho)
+	endif
+	return false
 EndFunction
 
 Function Recruit(Actor who)
 	Actor follower = who.PlaceActorAtMe(who.GetActorBase())
 	if follower && follower != who
-		follower.SetRace(who.GetRace())
+		if ModelIsDown(follower)
+			Race picked = who.GetRace()
+			if !picked || IsBeastRace(picked)
+				picked = RandomNonBeastRace()
+			endif
+			if !picked || IsBeastRace(picked)
+				picked = NordRace()
+			endif
+			if picked && !IsBeastRace(picked) && !follower.Is3DLoaded()
+				follower.SetRace(picked)
+			endif
+			if follower.IsDead() && !follower.Is3DLoaded()
+				follower.Resurrect()
+			endif
+		endif
 		string name = who.GetDisplayName()
 		if name != ""
 			follower.SetDisplayName(name, true)
 		endif
-		if follower.IsDead()
-			follower.Resurrect()
-		endif
 		follower.SetNoBleedoutRecovery(false)
 		Heal(follower)
 		who.SetNoBleedoutRecovery(false)
-		who.DisableNoWait(false)
+		DropModel(who)
+		RaiseModel(follower)
 	else
 		follower = who
 		follower.SetNoBleedoutRecovery(false)
@@ -1031,74 +1729,6 @@ Function Pacify(Actor who)
 	MakePeaceful(who, false)
 EndFunction
 
-Function ExecuteVictim(Actor victim)
-	if !victim
-		return
-	endif
-	Actor player = Game.GetPlayer()
-	victim.SetNoBleedoutRecovery(false)
-	Heal(victim)
-	Utility.Wait(0.4)
-	ActorBase base = victim.GetActorBase()
-	if base
-		base.SetEssential(false)
-		base.SetProtected(false)
-	endif
-	if player
-		Idle killIdle = ExecutionIdle(ExecutionIndex(player))
-		bool played = false
-		if killIdle
-			played = player.PlayIdleWithTarget(killIdle, victim)
-		endif
-		if played
-			Utility.Wait(1.4)
-		endif
-	endif
-	if victim && !victim.IsDead()
-		victim.Kill(player)
-	endif
-EndFunction
-
-int Function ExecutionIndex(Actor player)
-	int hand = player.GetEquippedItemType(1)
-	if hand <= 0 || hand == 10
-		hand = player.GetEquippedItemType(0)
-	endif
-	if hand == 5
-		return 2
-	elseif hand == 6
-		return 3
-	elseif hand == 7
-		return 4
-	elseif (hand >= 1 && hand <= 4) || hand == 8
-		return 1
-	endif
-	return 0
-EndFunction
-
-Idle Function ExecutionIdle(int index)
-	FormList idles = Game.GetFormFromFile(0x00000854, "DynamicWarlords.esp") as FormList
-	if !idles || index < 0 || index >= idles.GetSize()
-		return None
-	endif
-	return idles.GetAt(index) as Idle
-EndFunction
-
-Function Heal(Actor who)
-	if !who
-		return
-	endif
-	float max = who.GetActorValueMax("Health")
-	if max < 1.0
-		max = who.GetBaseActorValue("Health")
-	endif
-	if max < 1.0
-		max = 100.0
-	endif
-	who.SetActorValue("Health", max)
-EndFunction
-
-; ---- Alliance, hire, raid -----------------------------------------------------
 Function MaintainAlliance()
 	if !allyBoss || allyBoss.IsDead()
 		Note("The fort's champion has fallen.")
@@ -1122,6 +1752,8 @@ Function MaintainAlliance()
 		return
 	endif
 	if raidBoss && raidBoss.IsDead()
+		ReleaseMuster()
+		RestoreCall()
 		EndAlliance()
 		BeginWait("Raid boss died.")
 		return
@@ -1180,6 +1812,7 @@ int Function HireTwo()
 EndFunction
 
 int Function HireFrom(int listId, int want)
+	RefreshParty()
 	FormList refs = Game.GetFormFromFile(listId, "DynamicWarlords.esp") as FormList
 	if !refs || want <= 0
 		return 0
@@ -1200,11 +1833,17 @@ int Function HireFrom(int listId, int want)
 EndFunction
 
 Function SpawnRaid()
+	if spawning || raidSpawned
+		return
+	endif
+	spawning = true
+	RefreshParty()
 	Actor player = Game.GetPlayer()
 	Actor probe = RaidBossActor(false)
 	if player && probe
 		float dist = player.GetDistance(probe)
 		if dist > 100.0 && dist < 2500.0
+			spawning = false
 			return
 		endif
 	endif
@@ -1221,6 +1860,8 @@ Function SpawnRaid()
 	raidBossName = RollName(woman)
 	int raidTrait = bossTrait
 	bossName = savedName
+	raidBossTrait = raidTrait
+	raidTraitKnown = true
 	bossTrait = raidTrait
 	wakingRaid = true
 	Actor boss = RaidBossActor(woman)
@@ -1228,15 +1869,14 @@ Function SpawnRaid()
 	Wake(boss, true, woman)
 	wakingRaid = false
 	bossTrait = savedTrait
-	int count = 3
-	if occupationRank > 1
-		count = 2 + occupationRank
-	endif
-	if count > 6
+	int count = 6 + occupationRank + PartySize()
+	if count < 6
 		count = 6
 	endif
 	WakeRaidMooks(count)
 	raidSpawned = true
+	EnforceOneWarlord()
+	spawning = false
 	if PlayerNearFort()
 		BeginRaidAttack()
 	else
@@ -1361,7 +2001,7 @@ Function ClearCorpses(Cell here)
 			if who.IsDead() && !who.IsDisabled()
 				ActorBase base = who.GetActorBase()
 				if base && !base.IsEssential() && !base.IsUnique()
-					who.DisableNoWait(false)
+					DropModel(who)
 				endif
 			endif
 		endif
@@ -1369,46 +2009,58 @@ Function ClearCorpses(Cell here)
 	endwhile
 EndFunction
 
-Actor Function RaidBossActor(bool woman)
-	int id = 0x00000870
-	if woman
-		id = 0x00000871
+Function EnforceOneWarlord()
+	Actor keep = None
+	if alliance && raidSpawned && raidBoss && !raidBoss.IsDead() && !raidBoss.IsDisabled()
+		keep = raidBoss
+	elseif liveBoss && !liveBoss.IsDead() && !liveBoss.IsDisabled()
+		keep = liveBoss
+	elseif raidSpawned && raidBoss && !raidBoss.IsDead() && !raidBoss.IsDisabled()
+		keep = raidBoss
 	endif
-	return Game.GetFormFromFile(id, "DynamicWarlords.esp") as Actor
+	if !keep
+		return
+	endif
+	DisableIfOther(BossRef, keep)
+	DisableIfOther(BossRefF, keep)
+	DisableIfOther(RaidBossActor(false), keep)
+	DisableIfOther(RaidBossActor(true), keep)
 EndFunction
 
-FormList Function AllRaces()
-	return Game.GetFormFromFile(0x00000852, "DynamicWarlords.esp") as FormList
+Function DisableIfOther(Actor who, Actor keep)
+	if !who || who == keep || who == keptFollower || who == allyBoss
+		return
+	endif
+	if !who.IsDisabled() || who.Is3DLoaded()
+		DropModel(who)
+	endif
 EndFunction
 
-FormList Function NonBeastRaces()
-	return Game.GetFormFromFile(0x00000853, "DynamicWarlords.esp") as FormList
-EndFunction
-
-Faction Function AllyFaction()
-	return Game.GetFormFromFile(0x00000850, "DynamicWarlords.esp") as Faction
-EndFunction
-
-Faction Function RaidFaction()
-	return Game.GetFormFromFile(0x00000851, "DynamicWarlords.esp") as Faction
-EndFunction
-
-Faction Function FollowerFaction()
-	return Game.GetFormFromFile(0x0005C84E, "Skyrim.esm") as Faction
-EndFunction
-
-Message Function FateMenu()
-	return Game.GetFormFromFile(0x00000855, "DynamicWarlords.esp") as Message
-EndFunction
-
-Message Function RaidFateMenu()
-	return Game.GetFormFromFile(0x00000856, "DynamicWarlords.esp") as Message
-EndFunction
-
-Message Function HireMenu()
-	return Game.GetFormFromFile(0x00000857, "DynamicWarlords.esp") as Message
-EndFunction
-
-MiscObject Function GoldItem()
-	return Game.GetFormFromFile(0x0000000F, "Skyrim.esm") as MiscObject
+Function ScrubBeastRaces()
+	ScrubBeast(WallEast)
+	ScrubBeast(WallWest)
+	ScrubBeast(YardFire)
+	ScrubBeast(YardChair)
+	ScrubBeast(HallBench)
+	ScrubBeast(BossRef)
+	ScrubBeast(WallEastF)
+	ScrubBeast(WallWestF)
+	ScrubBeast(YardFireF)
+	ScrubBeast(YardChairF)
+	ScrubBeast(HallBenchF)
+	ScrubBeast(BossRefF)
+	ScrubBeast(RaidBossActor(false))
+	ScrubBeast(RaidBossActor(true))
+	ScrubBeastList(0x00000832)
+	ScrubBeastList(0x00000833)
+	ScrubBeastList(0x0000085B)
+	ScrubBeastList(0x0000085C)
+	FormList bearers = BannerBearers()
+	if bearers
+		int i = 0
+		while i < bearers.GetSize()
+			ScrubBeast(bearers.GetAt(i) as Actor)
+			i += 1
+		endwhile
+	endif
 EndFunction
