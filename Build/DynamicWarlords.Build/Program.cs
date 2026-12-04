@@ -10,7 +10,7 @@ using Noggog;
 // Phase 0: start-game-enabled controller quest + player alias. OnInit prints
 //          "Dynamic Warlords loaded." so we know the plugin and script fired.
 // Phase 1: watches Fort Greymoor. After a clear + RespawnDays, once the player
-//          has left, a garrison enables at the walls, courtyard, and hall.
+//          has left, a garrison enables: five in the keep, ten watching outside.
 //          Boss death restarts the wait.
 
 const string skyrimData = @"C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data";
@@ -54,6 +54,9 @@ NpcConfiguration GarrisonConfig() => new()
 Npc MakeGarrison(uint id, string editorId, string? name, IFormLinkGetter<INpcGetter> template, bool boss = false)
 {
     var config = GarrisonConfig();
+    // Own the faction list. A templated BanditFaction cannot be removed when a
+    // beaten warlord is hired for, so the new guards stay enemies of her.
+    config.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Factions;
     if (boss)
     {
         // Bosses carry DW_BossActor. Templated scripts would replace it.
@@ -64,6 +67,14 @@ Npc MakeGarrison(uint id, string editorId, string? name, IFormLinkGetter<INpcGet
         EditorID = editorId,
         Configuration = config,
         Template = new FormLinkNullable<INpcSpawnGetter>(template.FormKey),
+        Factions = new ExtendedList<RankPlacement>
+        {
+            new()
+            {
+                Faction = new FormLink<IFactionGetter>(banditFaction.FormKey),
+                Rank = 0
+            }
+        },
         Packages = new ExtendedList<IFormLinkGetter<IPackageGetter>>
         {
             sandboxPackage
@@ -225,8 +236,11 @@ var yardChairF = PlaceAtVanillaMarker(0x819, loungerF, 0x000A9350);
 var hallBenchF = PlaceAtVanillaMarker(0x81A, loungerF, 0x000516FD);
 var bossRefF = PlaceAtVanillaMarker(0x81B, namedBossF, 0x0010F259);
 
-// Woken from the front of the list. The controller keeps the last four disabled
-// so an allied boss still has people to hire. 0x832 / 0x833 are the local form ids.
+// List order is the spawn contract. 0x832 / 0x833 are the local form ids.
+// 0..3  four more inside the keep. HallBench is the fifth, so the hall stays at five.
+// 4..9  six outside watch posts. The two walls and the courtyard are the other four.
+// 10..13 four more outside posts. A later rank or a larger party wakes these.
+// Hiring only enables empty posts from index 4 on, so paid defenders stay outside.
 var reinforcements = new FormList(new FormKey(mod.ModKey, 0x832), SkyrimRelease.SkyrimSE)
 {
     EditorID = "DW_Reinforcements",
@@ -239,50 +253,34 @@ var reinforcementsF = new FormList(new FormKey(mod.ModKey, 0x833), SkyrimRelease
 };
 mod.FormLists.Add(reinforcements);
 mod.FormLists.Add(reinforcementsF);
-(uint Marker, bool Ranged)[] extraPosts =
+// Vanilla idle markers and soldier posts, so every guard stands on navmesh.
+// Inside the keep first, then the outer watch.
+(uint Marker, bool Ranged)[] garrisonPosts =
 [
-    (0x000E5F9E, false), // lower patrol
-    (0x000E5F99, true),  // barracks patrol
-    (0x000E5FAC, false), // upper patrol
-    (0x000E5F9B, true),  // tower patrol
-    (0x000A935C, true),  // exterior rail
+    (0x000E5F99, false), // barracks
     (0x00051475, false), // bench beside the boss
-    (0x000E5F9C, false), // second lower patrol
+    (0x000E5FAC, true),  // upper hall
+    (0x000E5F9E, false), // lower hall
+    (0x0001B6A1, true),  // south gate
+    (0x0001B6F4, false), // south patrol
+    (0x0001B6FB, true),  // west wall
+    (0x000A935C, true),  // east rail
+    (0x0001B696, false), // north gate
+    (0x000A9359, true),  // courtyard overlook
+    (0x00051B38, false), // south yard
+    (0x0001B705, true),  // north wall
+    (0x000A935B, true),  // smith wall
+    (0x00051B4E, false), // south command
 ];
-for (int i = 0; i < extraPosts.Length; i++)
+for (int i = 0; i < garrisonPosts.Length; i++)
 {
-    var post = extraPosts[i];
+    var post = garrisonPosts[i];
+    uint maleId = i < 7 ? (uint)(0x840 + i) : (uint)(0x880 + (i - 7));
+    uint femaleId = i < 7 ? (uint)(0x848 + i) : (uint)(0x88C + (i - 7));
     Npc maleNpc = post.Ranged ? wallGuard : lounger;
     Npc femaleNpc = post.Ranged ? wallGuardF : loungerF;
-    var male = PlaceAtVanillaMarker((uint)(0x840 + i), maleNpc, post.Marker);
-    var female = PlaceAtVanillaMarker((uint)(0x848 + i), femaleNpc, post.Marker);
-    reinforcements.Items.Add(male.ToLink());
-    reinforcementsF.Items.Add(female.ToLink());
-}
-// A second line, offset from the same posts, so the first spawn is a squad
-// and a larger player party wakes still more.
-(uint Marker, bool Ranged, float Dx, float Dy)[] morePosts =
-[
-    (0x000E5F9E, false, 200f, 70f),
-    (0x000E5F99, true, -180f, 110f),
-    (0x000E5FAC, false, 160f, -140f),
-    (0x000E5F9B, true, -130f, -180f),
-    (0x000A935C, true, 220f, 80f),
-    (0x00051475, false, 170f, 90f),
-    (0x000E5F9C, false, -200f, 60f),
-    (0x000A935D, true, 140f, -90f),
-    (0x000A935A, false, -150f, 100f),
-    (0x000A9358, true, 180f, 40f),
-    (0x000A9350, false, -120f, -150f),
-    (0x000516FD, true, 100f, 160f),
-];
-for (int i = 0; i < morePosts.Length; i++)
-{
-    var post = morePosts[i];
-    Npc maleNpc = post.Ranged ? wallGuard : lounger;
-    Npc femaleNpc = post.Ranged ? wallGuardF : loungerF;
-    var male = PlaceAtVanillaMarker((uint)(0x880 + i), maleNpc, post.Marker, post.Dx, post.Dy);
-    var female = PlaceAtVanillaMarker((uint)(0x88C + i), femaleNpc, post.Marker, post.Dx + 70f, post.Dy - 40f);
+    var male = PlaceAtVanillaMarker(maleId, maleNpc, post.Marker);
+    var female = PlaceAtVanillaMarker(femaleId, femaleNpc, post.Marker);
     reinforcements.Items.Add(male.ToLink());
     reinforcementsF.Items.Add(female.ToLink());
 }
@@ -431,6 +429,8 @@ controller.VirtualMachineAdapter = new QuestAdapter
     }
 };
 
+WriteFateDialogue(controller);
+
 WriteDominionRecords();
 
 // ---- Master reference & write -------------------------------------------------
@@ -539,6 +539,15 @@ var writtenQuest = written.Quests.First(q => q.EditorID == "DW_Controller");
 var writtenHunt = written.Quests.First(q => q.EditorID == "DW_Hunt");
 Console.WriteLine($"Hunt {writtenHunt.EditorID} {writtenHunt.FormKey} aliases {writtenHunt.Aliases.Count} objectives {writtenHunt.Objectives?.Count} text '{writtenHunt.Objectives?.FirstOrDefault()?.DisplayText}'");
 Console.WriteLine($"Quest {writtenQuest.EditorID} {writtenQuest.FormKey} aliases {writtenQuest.Aliases.Count}");
+Console.WriteLine($"Dialogue branches {written.DialogBranches.Count} topics {written.DialogTopics.Count}");
+foreach (var topic in written.DialogTopics)
+{
+    if (topic.SubtypeName == RecordType.Null)
+    {
+        throw new InvalidOperationException($"{topic.EditorID} has a blank SNAM marker; that CTDs the game at load.");
+    }
+    Console.WriteLine($"  topic {topic.EditorID} {topic.FormKey} sub={topic.Subtype} snam={topic.SubtypeName} infos={topic.Responses.Count}");
+}
 foreach (var script in writtenQuest.VirtualMachineAdapter!.Scripts)
 {
     Console.WriteLine($"  quest script {script.Name}");
@@ -1164,6 +1173,149 @@ Spell Power(uint id, string editorId, string name, SpellType type, MagicEffect e
     };
 }
 
+void WriteFateDialogue(Quest controller)
+{
+    var playerFaction = Link<IFactionGetter>(skyrim, "PlayerFaction");
+    var yield = new Faction(new FormKey(mod.ModKey, 0x8A4), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_YieldFaction",
+        Name = "Yielding Warlord",
+        Relations = new ExtendedList<Relation>()
+    };
+    // Friend of the player so a beaten warlord can be spoken to. She is not
+    // an ally yet: that happens only if the player says so.
+    yield.Relations.Add(Relate(playerFaction, CombatReaction.Friend));
+    mod.Factions.Add(yield);
+
+    ConditionFloat InYield()
+    {
+        var data = new GetInFactionConditionData();
+        data.Faction = new FormLinkOrIndex<IFactionGetter>(data, yield.FormKey);
+        return new ConditionFloat
+        {
+            CompareOperator = CompareOperator.EqualTo,
+            ComparisonValue = 1,
+            Data = data
+        };
+    }
+
+    DialogResponsesAdapter Fragment(string scriptName)
+    {
+        return new DialogResponsesAdapter
+        {
+            Version = 5,
+            ObjectFormat = 2,
+            Scripts = new ExtendedList<ScriptEntry>
+            {
+                new()
+                {
+                    Name = scriptName,
+                    Properties = new ExtendedList<ScriptProperty>()
+                }
+            },
+            ScriptFragments = new ScriptFragments
+            {
+                FileName = scriptName,
+                ExtraBindDataVersion = 2,
+                OnEnd = new ScriptFragment
+                {
+                    ScriptName = scriptName,
+                    FragmentName = "Fragment_0",
+                    ExtraBindDataVersion = 1
+                }
+            }
+        };
+    }
+
+    DialogResponseFlags InfoFlags(DialogResponses.Flag flags)
+    {
+        return new DialogResponseFlags { Flags = flags };
+    }
+
+    DialogResponse Line(string text)
+    {
+        // No sound descriptor. A placeholder silence never finishes, and the
+        // dialogue menu then waits on a line that will not play.
+        return new DialogResponse
+        {
+            ResponseNumber = 1,
+            Emotion = Emotion.Neutral,
+            EmotionValue = 30,
+            Text = text,
+            Sound = new FormLink<ISoundDescriptorGetter>()
+        };
+    }
+
+    DialogTopic Choice(uint branchId, uint topicId, uint infoId, string editorId, string prompt, string reply, string scriptName)
+    {
+        var topic = new DialogTopic(new FormKey(mod.ModKey, topicId), SkyrimRelease.SkyrimSE)
+        {
+            EditorID = editorId + "Topic",
+            Name = prompt,
+            Priority = 80,
+            Category = DialogTopic.CategoryEnum.Topic,
+            Subtype = DialogTopic.SubtypeEnum.Custom,
+            // Mutagen 0.51 writes SNAM from this field, not from Subtype.
+            // A blank marker (0000) is a TESTopic load CTD at the main menu.
+            SubtypeName = new RecordType("CUST"),
+            Quest = new FormLinkNullable<IQuestGetter>(controller.FormKey),
+            Branch = new FormLinkNullable<IDialogBranchGetter>(new FormKey(mod.ModKey, branchId)),
+            Responses = new ExtendedList<DialogResponses>
+            {
+                new(new FormKey(mod.ModKey, infoId), SkyrimRelease.SkyrimSE)
+                {
+                    EditorID = editorId + "Info",
+                    Flags = InfoFlags(DialogResponses.Flag.Goodbye | DialogResponses.Flag.ForceSubtitle | DialogResponses.Flag.NoLipFile),
+                    FavorLevel = FavorLevel.None,
+                    Prompt = prompt,
+                    Conditions = new ExtendedList<Condition> { InYield() },
+                    Responses = new ExtendedList<DialogResponse> { Line(reply) },
+                    VirtualMachineAdapter = Fragment(scriptName)
+                }
+            }
+        };
+        var branch = new DialogBranch(new FormKey(mod.ModKey, branchId), SkyrimRelease.SkyrimSE)
+        {
+            EditorID = editorId + "Branch",
+            Quest = new FormLink<IQuestGetter>(controller.FormKey),
+            Category = DialogBranch.CategoryType.Player,
+            Flags = DialogBranch.Flag.TopLevel,
+            StartingTopic = new FormLinkNullable<IDialogTopicGetter>(topic.FormKey)
+        };
+        mod.DialogBranches.Add(branch);
+        mod.DialogTopics.Add(topic);
+        return topic;
+    }
+
+    Choice(0x8A5, 0x8A6, 0x8A7, "DW_FateAlliance", "Hold this fort in my name.", "The fort stands for you.", "DW_FateAlliance");
+    Choice(0x8A8, 0x8A9, 0x8AA, "DW_FateServitude", "Swear yourself to me.", "Point me to your banner.", "DW_FateServitude");
+    Choice(0x8AB, 0x8AC, 0x8AD, "DW_FateSlay", "Then die.", "So be it.", "DW_FateSlay");
+
+    var hello = new DialogTopic(new FormKey(mod.ModKey, 0x8AE), SkyrimRelease.SkyrimSE)
+    {
+        EditorID = "DW_FateHello",
+        Name = "Fate",
+        Priority = 90,
+        Category = DialogTopic.CategoryEnum.Misc,
+        Subtype = DialogTopic.SubtypeEnum.Hello,
+        SubtypeName = new RecordType("HELO"),
+        Quest = new FormLinkNullable<IQuestGetter>(controller.FormKey),
+        Responses = new ExtendedList<DialogResponses>
+        {
+            new(new FormKey(mod.ModKey, 0x8AF), SkyrimRelease.SkyrimSE)
+            {
+                EditorID = "DW_FateHelloInfo",
+                Flags = InfoFlags(DialogResponses.Flag.ForceSubtitle | DialogResponses.Flag.NoLipFile),
+                FavorLevel = FavorLevel.None,
+                Conditions = new ExtendedList<Condition> { InYield() },
+                Responses = new ExtendedList<DialogResponse> { Line("I am beaten. Speak your judgment.") }
+            }
+        }
+    };
+    mod.DialogTopics.Add(hello);
+    Console.WriteLine($"Fate dialogue yield {yield.FormKey} hello {hello.FormKey}");
+}
+
 void WriteFateRecords()
 {
     var playerFaction = Link<IFactionGetter>(skyrim, "PlayerFaction");
@@ -1180,6 +1332,7 @@ void WriteFateRecords()
         Relations = new ExtendedList<Relation>()
     };
     ally.Relations.Add(Relate(playerFaction, CombatReaction.Ally));
+    ally.Relations.Add(Relate(ally.ToLink(), CombatReaction.Ally));
     ally.Relations.Add(Relate(banditFaction, CombatReaction.Enemy));
     ally.Relations.Add(Relate(raid.ToLink(), CombatReaction.Enemy));
     raid.Relations.Add(Relate(playerFaction, CombatReaction.Enemy));
@@ -1190,7 +1343,7 @@ void WriteFateRecords()
 
     mod.Messages.Add(Box(0x855, "DW_FateMessage", "She is beaten. She will not rise unless you decide.", "Servitude", "Alliance", "Slay"));
     mod.Messages.Add(Box(0x856, "DW_RaidFateMessage", "The raider is beaten. Decide their fate.", "Servitude", "Slay"));
-    mod.Messages.Add(Box(0x857, "DW_HireMessage", "Pay 500 gold to hire two defenders for the fort?", "Pay 500 gold", "Not now"));
+    mod.Messages.Add(Box(0x857, "DW_HireMessage", "Pay 500 gold to post two more watchers outside?", "Pay 500 gold", "Not now"));
 
     // Nord-templated NPCs keep their human face when SetRace swaps the body.
     // Beast races therefore spawn as hybrids, so both lists stay non-beast.

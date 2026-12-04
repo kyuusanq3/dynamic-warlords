@@ -91,8 +91,30 @@ bool Function MarkSummoned(Actor who)
 	endif
 	dest.ForceRefTo(who)
 	SetObjectiveCompleted(20, false)
-	SetObjectiveDisplayed(20, true, false)
+	if Controller && Controller.SwornMarkers
+		SetObjectiveDisplayed(20, true, false)
+	endif
 	return true
+EndFunction
+
+Function RefreshSwornMarkers(bool on)
+	if !IsRunning()
+		return
+	endif
+	if on
+		int i = 1
+		while i <= 8
+			ReferenceAlias slot = GetAlias(i) as ReferenceAlias
+			if slot && slot.GetActorReference()
+				SetObjectiveCompleted(20, false)
+				SetObjectiveDisplayed(20, true, false)
+				return
+			endif
+			i += 1
+		endwhile
+	else
+		SetObjectiveDisplayed(20, false, false)
+	endif
 EndFunction
 
 Function ClearSummoned()

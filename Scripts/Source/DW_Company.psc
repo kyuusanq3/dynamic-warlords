@@ -82,6 +82,7 @@ Function ToggleBanner()
 		Debug.Notification("The banner is missing.")
 		return
 	endif
+	DropExtraBanners()
 	if !Main.GetPlantedBanner()
 		Main.SetPlantedBanner(player.PlaceAtMe(base, 1, true, false))
 	endif
@@ -113,6 +114,7 @@ Function RaiseBanner(Actor player)
 EndFunction
 
 Function SettleBanner()
+	DropExtraBanners()
 	if !Main.GetPlantedBanner()
 		return
 	endif
@@ -124,6 +126,160 @@ Function SettleBanner()
 		Main.GetPlantedBanner().SetPosition(Main.GetPlantedBanner().GetPositionX(), Main.GetPlantedBanner().GetPositionY(), Main.GetPlantedBanner().GetPositionZ() + 190.0)
 		Main.SetBannerLifted(true)
 	endif
+EndFunction
+
+; The script can forget which banner it placed. A later plant then leaves the
+; old one standing. Keep the original ref, because sworn actors sandbox to it,
+; and drop every other copy.
+Function DropExtraBanners()
+	Activator base = Main.BannerBase()
+	Actor player = Game.GetPlayer()
+	if !base || !player
+		return
+	endif
+	ObjectReference keep = Main.GetPlantedBanner()
+	if keep && keep.GetBaseObject() != base
+		keep = None
+		Main.SetPlantedBanner(None)
+	endif
+	ObjectReference[] found = new ObjectReference[4]
+	int n = 0
+	n = CollectBanners(player, base, found, n)
+	if keep
+		ObjectReference anchor = FirstOther(found, n, keep)
+		if anchor
+			float x = keep.GetPositionX()
+			float y = keep.GetPositionY()
+			float z = keep.GetPositionZ()
+			float ax = keep.GetAngleX()
+			float ay = keep.GetAngleY()
+			float az = keep.GetAngleZ()
+			anchor.MoveTo(keep)
+			anchor.SetAngle(ax, ay, az)
+			anchor.SetPosition(x, y, z)
+			DiscardBanner(keep)
+			int i = 0
+			while i < n
+				if found[i] && found[i] != anchor
+					DiscardBanner(found[i])
+				endif
+				i += 1
+			endwhile
+			Main.SetPlantedBanner(anchor)
+			Main.SetBannerStarted(true)
+			Main.SetBannerLifted(true)
+			Main.SetBannerCarried(false)
+			Debug.Notification("The extra banner is gone.")
+			Debug.Trace("[DW] kept the original banner, removed the duplicate")
+			GatherHome()
+		endif
+		return
+	endif
+	if n < 1
+		return
+	endif
+	ObjectReference adopted = ClosestBanner(found, n, player)
+	int j = 0
+	while j < n
+		if found[j] && found[j] != adopted
+			DiscardBanner(found[j])
+		endif
+		j += 1
+	endwhile
+	Main.SetPlantedBanner(adopted)
+	Main.SetBannerStarted(true)
+	Main.SetBannerLifted(true)
+	Main.SetBannerCarried(false)
+	Debug.Trace("[DW] reclaimed the planted banner")
+	if n > 1
+		Debug.Notification("The extra banner is gone.")
+		GatherHome()
+	endif
+EndFunction
+
+int Function CollectBanners(Actor player, Activator base, ObjectReference[] found, int n)
+	n = CollectCell(player.GetParentCell(), base, found, n)
+	int gx = -2
+	while gx <= 2
+		int gy = -2
+		while gy <= 2
+			float x = player.GetPositionX() + (gx * 4096.0)
+			float y = player.GetPositionY() + (gy * 4096.0)
+			ObjectReference hit = Game.FindClosestReferenceOfType(base, x, y, player.GetPositionZ(), 3000.0)
+			n = RememberBanner(found, n, hit, base)
+			gy += 1
+		endwhile
+		gx += 1
+	endwhile
+	return n
+EndFunction
+
+int Function CollectCell(Cell here, Activator base, ObjectReference[] found, int n)
+	if !here
+		return n
+	endif
+	int count = here.GetNumRefs(24)
+	int i = 0
+	while i < count
+		n = RememberBanner(found, n, here.GetNthRef(i, 24) as ObjectReference, base)
+		i += 1
+	endwhile
+	return n
+EndFunction
+
+int Function RememberBanner(ObjectReference[] found, int n, ObjectReference hit, Activator base)
+	if !hit || !found || !base || n >= found.Length
+		return n
+	endif
+	if hit.GetBaseObject() != base
+		return n
+	endif
+	int i = 0
+	while i < n
+		if found[i] == hit
+			return n
+		endif
+		i += 1
+	endwhile
+	found[n] = hit
+	return n + 1
+EndFunction
+
+ObjectReference Function FirstOther(ObjectReference[] found, int n, ObjectReference keep)
+	int i = 0
+	while i < n
+		if found[i] && found[i] != keep
+			return found[i]
+		endif
+		i += 1
+	endwhile
+	return None
+EndFunction
+
+ObjectReference Function ClosestBanner(ObjectReference[] found, int n, Actor player)
+	ObjectReference best = None
+	float bestDist = 0.0
+	int i = 0
+	while i < n
+		ObjectReference hit = found[i]
+		if hit
+			float dist = player.GetDistance(hit)
+			if !best || dist < bestDist
+				best = hit
+				bestDist = dist
+			endif
+		endif
+		i += 1
+	endwhile
+	return best
+EndFunction
+
+Function DiscardBanner(ObjectReference banner)
+	if !banner
+		return
+	endif
+	banner.DisableNoWait(false)
+	banner.Delete()
 EndFunction
 
 bool Function SpotAllowsBanner(Actor player)
@@ -175,15 +331,8 @@ Actor Function SwearDominion(Actor who)
 		if copy.IsDead() || copy.IsBleedingOut()
 			copy.Resurrect()
 		endif
-		Race picked = who.GetRace()
-		if !picked || Main.IsBeastRace(picked)
-			picked = Main.RandomNonBeastRace()
-		endif
-		if !picked || Main.IsBeastRace(picked)
-			picked = Main.NordRace()
-		endif
-		if picked && !Main.IsBeastRace(picked) && !copy.Is3DLoaded()
-			copy.SetRace(picked)
+		if !copy.Is3DLoaded()
+			Main.ApplyRace(copy, true)
 		endif
 		ActorBase copyBase = copy.GetActorBase()
 		if Main.IsPoolBase(copyBase)
@@ -217,6 +366,12 @@ Actor Function SwearDominion(Actor who)
 	Main.MoveNear(copy, Main.GetPlantedBanner(), slot)
 	Main.RaiseModel(copy)
 	copy.EvaluatePackage()
+	; Run the full sworn-face pass so the new warlord gets mod hair, HPH
+	; brows/eyes, and a proper race-specific HPH face if the mods are
+	; installed. Without this the sworn copy kept the vanilla pool look.
+	if Main.IsPoolBase(copy.GetActorBase())
+		Main.PaintSwornFace(copy, true)
+	endif
 	return copy
 EndFunction
 
@@ -812,7 +967,7 @@ bool Function RandomizeSwornName(Actor who)
 	endif
 	ActorBase base = who.GetActorBase()
 	bool woman = base && base.GetSex() == 1
-	string name = Main.RollName(woman, false)
+	string name = Main.RollName(woman, who.GetRace(), false)
 	if name == ""
 		return false
 	endif
@@ -832,7 +987,7 @@ Actor Function RandomizeSwornAppearance(Actor who)
 	endif
 	if !Main.IsPoolBase(who.GetActorBase())
 		if Main.ModelIsDown(who)
-			Main.ApplyRace(who, false)
+			Main.ApplyRace(who, true)
 			Debug.Notification("No free face is left. Only the race changed.")
 		else
 			Debug.Notification("That body is still loaded. Try again in a moment.")
@@ -901,10 +1056,7 @@ Actor Function EnsureUniqueSworn(Actor who)
 		if copy.IsDead() || copy.IsBleedingOut()
 			copy.Resurrect()
 		endif
-		Race picked = who.GetRace()
-		if picked && !Main.IsBeastRace(picked)
-			copy.SetRace(picked)
-		endif
+		Main.ApplyRace(copy, true)
 	endif
 	FormList active = Main.ActiveMuster()
 	bool marching = active && active.Find(who) >= 0

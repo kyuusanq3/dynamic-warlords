@@ -14,6 +14,8 @@ int randomNameId = -1
 int nameId = -1
 int appearanceId = -1
 int noneId = -1
+int swornMarkersId = -1
+int swornEssentialId = -1
 int[] listIds
 Actor[] listActors
 int listCount = 0
@@ -54,6 +56,8 @@ Event OnPageReset(string page)
 	nameId = -1
 	appearanceId = -1
 	noneId = -1
+	swornMarkersId = -1
+	swornEssentialId = -1
 	listCount = 0
 	if page == ""
 		return
@@ -108,6 +112,15 @@ Function DrawSworn()
 	; TOP_TO_BOTTOM steps by 2, so position 0 fills the left column
 	; and position 1 fills the right.
 	SetCursorPosition(0)
+	bool markers = false
+	bool essential = false
+	if Controller
+		markers = Controller.SwornMarkers
+		essential = Controller.SwornEssential
+	endif
+	AddHeaderOption("Settings")
+	swornMarkersId = AddToggleOption("Quest markers", markers)
+	swornEssentialId = AddToggleOption("Essential (can't die)", essential)
 	AddHeaderOption("Warlords (" + n + ")")
 	if shown < 1
 		noneId = AddTextOption("None", "Spare one")
@@ -204,6 +217,16 @@ Event OnOptionSelect(int option)
 		SetToggleOptionValue(option, Controller.FemalesOnly)
 		return
 	endif
+	if option == swornMarkersId && Controller
+		Controller.SetSwornMarkers(!Controller.SwornMarkers)
+		SetToggleOptionValue(option, Controller.SwornMarkers)
+		return
+	endif
+	if option == swornEssentialId && Controller
+		Controller.SetSwornEssential(!Controller.SwornEssential)
+		SetToggleOptionValue(option, Controller.SwornEssential)
+		return
+	endif
 	if option == randomNameId && Controller && editing
 		if Controller.RandomizeSwornName(editing)
 			ForcePageReset()
@@ -257,6 +280,10 @@ EndEvent
 Event OnOptionHighlight(int option)
 	if option == femalesOnlyId
 		SetInfoText("On: the boss is a woman of a non-beast race. Her fighters are always a mix of gender and race. Off: the boss is mixed too. Applies to the next warlord.")
+	elseif option == swornMarkersId
+		SetInfoText("On: sworn warlords you summon during the hunt show a compass marker. Off (default): no marker on sworn warlords.")
+	elseif option == swornEssentialId
+		SetInfoText("On: sworn warlords are essential and will not die. Off (default): sworn warlords can be killed. Applies to all current sworn warlords.")
 	elseif option == strengthId
 		SetInfoText("Health and damage of spawned fighters and the enemy warlord, as a percent of normal. Skyrim's difficulty still applies on top: it changes the damage you deal and take, and their health also rises and falls with that setting. 100% on Adept is the normal garrison.")
 	elseif option == randomNameId
