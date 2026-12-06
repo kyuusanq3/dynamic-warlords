@@ -284,21 +284,25 @@ Function PullEscortToPlayer(FormList active)
 	endwhile
 EndFunction
 
-Function PullToPlayer(Actor who, int slot)
+Function PullToPlayer(Actor who, int slot, bool force = false)
 	Actor player = Game.GetPlayer()
 	if !who || !player || who.IsDead()
 		return
 	endif
-	Cell here = player.GetParentCell()
-	Cell there = who.GetParentCell()
-	if here && there && here == there
-		float dist = who.GetDistance(player)
-		if dist > 0.0 && dist < 4096.0
-			return
+	if !force
+		Cell here = player.GetParentCell()
+		Cell there = who.GetParentCell()
+		if here && there && here == there
+			float dist = who.GetDistance(player)
+			; Buried or still unloaded counts as not here, even when the
+			; distance looks close. The marker draws on the surface either way.
+			if dist > 0.0 && dist < 4096.0 && !LandedBadly(who, player)
+				return
+			endif
 		endif
 	endif
 	MoveNear(who, player, slot)
-	who.EvaluatePackage()
+	SettleNear(who, player)
 EndFunction
 
 bool Function BringToBoss(Actor who, Actor enemy)
@@ -315,6 +319,7 @@ bool Function BringToBoss(Actor who, Actor enemy)
 		return false
 	endif
 	MoveNear(who, player, MusterSlot(who))
+	SettleNear(who, player)
 	who.StartCombat(enemy)
 	Debug.Trace("[DW] muster followed the player inside to " + enemy.GetDisplayName())
 	return true
@@ -337,9 +342,6 @@ Function DropMusterSpell(Actor who)
 		return
 	endif
 	StopSummonEffect(who)
-	if !who.Is3DLoaded()
-		return
-	endif
 	Spell ability = MusterAbility()
 	if ability && who.HasSpell(ability)
 		who.RemoveSpell(ability)
@@ -433,11 +435,68 @@ Function MoveNear(Actor who, ObjectReference marker, int slot)
 	if !who || !marker
 		return
 	endif
-	int col = slot % 5
-	int row = slot / 5
-	float ox = (col - 2) * 90.0
-	float oy = row * 90.0
-	who.MoveTo(marker, ox, oy, 0.0, true)
+	; World-axis offsets ignore the marker's facing, so the old grid put
+	; warlords inside slopes and walls. Only the quest marker showed, drawn
+	; on the surface, and pathing never started. Keep them in a short fan
+	; behind the marker and a little above the ground so they drop onto it.
+	float spacing = 70.0
+	Cell here = marker.GetParentCell()
+	if here && here.IsInterior()
+		spacing = 50.0
+	endif
+	if slot < 0
+		slot = 0
+	endif
+	int col = slot % 3
+	int row = slot / 3
+	float side = 0.0
+	if col == 1
+		side = -1.0
+	elseif col == 2
+		side = 1.0
+	endif
+	float lateral = side * spacing
+	float back = spacing * (row + 1)
+	float reach = Math.Sqrt(lateral * lateral + back * back)
+	if reach > 160.0
+		float scale = 160.0 / reach
+		lateral = lateral * scale
+		back = back * scale
+	endif
+	float facing = marker.GetAngleZ()
+	float s = Math.Sin(facing)
+	float c = Math.Cos(facing)
+	who.MoveTo(marker, -s * back + c * lateral, -c * back - s * lateral, 40.0, true)
+EndFunction
+
+bool Function LandedBadly(Actor who, ObjectReference marker)
+	if !who || !marker || !marker.Is3DLoaded()
+		return false
+	endif
+	if !who.Is3DLoaded()
+		return true
+	endif
+	return Math.Abs(who.GetPositionZ() - marker.GetPositionZ()) > 200.0
+EndFunction
+
+Function SettleNear(Actor who, ObjectReference marker)
+	if !who || !marker || !marker.Is3DLoaded()
+		return
+	endif
+	int spins = 0
+	while !who.Is3DLoaded() && spins < 6
+		Utility.Wait(0.25)
+		spins += 1
+	endwhile
+	if LandedBadly(who, marker)
+		who.MoveTo(marker, 0.0, 0.0, 40.0, true)
+		spins = 0
+		while !who.Is3DLoaded() && spins < 6
+			Utility.Wait(0.25)
+			spins += 1
+		endwhile
+	endif
+	who.EvaluatePackage()
 EndFunction
 
 Function ExecuteVictim(Actor victim)
@@ -501,6 +560,13 @@ EndFunction
 
 Function DropModel(Actor who)
 	if !who
+		return
+	endif
+	; Death leaves a ragdoll whose nodes HDT-SMP is still walking.
+	; Disable on that body is the setSkeletonsActive crash. A later call
+	; can put the corpse away once Is3DLoaded() has gone false.
+	if who.IsDead() && who.Is3DLoaded()
+		Debug.Trace("[DW] DropModel left a loaded corpse.")
 		return
 	endif
 	if !who.Is3DLoaded()

@@ -143,6 +143,10 @@ DW_Hunt Function HuntQuest()
 	return Game.GetFormFromFile(0x00000822, "DynamicWarlords.esp") as DW_Hunt
 EndFunction
 
+DW_Raid Function RaidQuest()
+	return Game.GetFormFromFile(0x00000823, "DynamicWarlords.esp") as DW_Raid
+EndFunction
+
 EffectShader Function SummonGlow()
 	return Game.GetFormFromFile(0x0003F811, "Skyrim.esm") as EffectShader
 EndFunction
@@ -236,6 +240,10 @@ Activator Function BannerBase()
 	return Game.GetFormFromFile(0x000008B2, "DynamicWarlords.esp") as Activator
 EndFunction
 
+Quest Function BannerHomeQuest()
+	return Game.GetFormFromFile(0x00000824, "DynamicWarlords.esp") as Quest
+EndFunction
+
 FormList Function BannerBearers()
 	return Game.GetFormFromFile(0x000008B3, "DynamicWarlords.esp") as FormList
 EndFunction
@@ -305,7 +313,44 @@ Faction Function RaidFaction()
 EndFunction
 
 Faction Function FollowerFaction()
+	; CurrentFollowerFaction. Anyone the player has following them right now.
 	return Game.GetFormFromFile(0x0005C84E, "Skyrim.esm") as Faction
+EndFunction
+
+Faction Function PotentialFollowerFaction()
+	return Game.GetFormFromFile(0x0005C84D, "Skyrim.esm") as Faction
+EndFunction
+
+Faction Function GuardFaction()
+	return Game.GetFormFromFile(0x00000920, "DynamicWarlords.esp") as Faction
+EndFunction
+
+ActorBase Function GuardBase(int role, bool woman)
+	; 0 warrior, 1 archer, 2 mage. Sex comes from DW_GuardLooks, so woman is unused.
+	int id = 0x0000090E
+	if role == 1
+		id = 0x0000090D
+	elseif role == 2
+		id = 0x0000090F
+	endif
+	return Game.GetFormFromFile(id, "DynamicWarlords.esp") as ActorBase
+EndFunction
+
+FormList Function GuardPosts(int listIndex)
+	; 0 high outside, 1 low outside, 2 high keep, 3 low keep.
+	int id = 0x00000925
+	if listIndex == 1
+		id = 0x00000926
+	elseif listIndex == 2
+		id = 0x00000927
+	elseif listIndex == 3
+		id = 0x00000928
+	endif
+	return Game.GetFormFromFile(id, "DynamicWarlords.esp") as FormList
+EndFunction
+
+Keyword Function GuardLinkKeyword()
+	return Game.GetFormFromFile(0x0005D5E7, "Skyrim.esm") as Keyword
 EndFunction
 
 Message Function FateMenu()
@@ -316,8 +361,40 @@ Message Function RaidFateMenu()
 	return Game.GetFormFromFile(0x00000856, "DynamicWarlords.esp") as Message
 EndFunction
 
-Message Function HireMenu()
-	return Game.GetFormFromFile(0x00000857, "DynamicWarlords.esp") as Message
+Activator Function ContractPost(int kind)
+	int id = 0x00000911
+	if kind == 1
+		id = 0x00000912
+	elseif kind == 2
+		id = 0x00000913
+	endif
+	return Game.GetFormFromFile(id, "DynamicWarlords.esp") as Activator
+EndFunction
+
+Potion Function ContractItem(int kind)
+	int id = 0x00000903
+	if kind == 1
+		id = 0x00000904
+	elseif kind == 2
+		id = 0x00000905
+	endif
+	return Game.GetFormFromFile(id, "DynamicWarlords.esp") as Potion
+EndFunction
+
+Faction Function ContractVendorFaction()
+	return Game.GetFormFromFile(0x00000918, "DynamicWarlords.esp") as Faction
+EndFunction
+
+ObjectReference Function ContractChest()
+	return Game.GetFormFromFile(0x0000091E, "DynamicWarlords.esp") as ObjectReference
+EndFunction
+
+DW_Posts Function PostsQuest()
+	return Game.GetFormFromFile(0x0000091A, "DynamicWarlords.esp") as DW_Posts
+EndFunction
+
+Message Function HirePostMenu()
+	return Game.GetFormFromFile(0x00000919, "DynamicWarlords.esp") as Message
 EndFunction
 
 MiscObject Function GoldItem()

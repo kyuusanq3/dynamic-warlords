@@ -27,7 +27,11 @@ if ($gameText -notmatch "Function GetDifficulty\(") {
     $gameText += "`r`n; 0 Novice, 1 Apprentice, 2 Adept, 3 Expert, 4 Master, 5 Legendary.`r`nint Function GetDifficulty() native global`r`n"
 }
 [System.IO.File]::WriteAllText((Join-Path $generated "Game.psc"), $gameText)
-$imports = @($importDir, $generated, $ourSrc, $skseSrc, $vanillaSrc) -join ";"
+$po3 = "C:\Games\Modding\MO2 OSTIM v2\mods\CORE - powerofthree's Papyrus Extender\Source\scripts"
+if (!(Test-Path (Join-Path $po3 "PO3_SKSEFunctions.psc"))) {
+    throw "PO3_SKSEFunctions.psc not found at $po3"
+}
+$imports = @($importDir, $generated, $ourSrc, $po3, $skseSrc, $vanillaSrc) -join ";"
 
 $scripts = @(
     "DW_Catalog.psc",
@@ -44,14 +48,20 @@ $scripts = @(
     "DW_MCM.psc",
     "DW_PlayerAlias.psc",
     "DW_Hunt.psc",
+    "DW_Raid.psc",
     "DW_BossActor.psc",
+    "DW_GuardActor.psc",
     "DW_FateAlliance.psc",
     "DW_FateServitude.psc",
     "DW_FateSlay.psc",
     "DW_Banner.psc",
     "DW_Token.psc",
     "DW_CallEffect.psc",
-    "DW_MusterEffect.psc"
+    "DW_MusterEffect.psc",
+    "DW_Posts.psc",
+    "DW_ContractEffect.psc",
+    "DW_ContractShop.psc",
+    "DW_HirePost.psc"
 )
 
 foreach ($name in $scripts) {

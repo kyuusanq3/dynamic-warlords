@@ -3,6 +3,12 @@ Scriptname DW_Company extends Quest
 
 DW_MainController Property Main Auto
 
+; Last poll position of each active warlord, so someone who never moves can
+; be pulled back onto solid ground. Index matches the active muster list.
+float[] lastX
+float[] lastY
+int[] stuckTicks
+
 Function GrantCallKit()
 	Actor player = Game.GetPlayer()
 	if !player
@@ -97,7 +103,7 @@ Function ToggleBanner()
 		Main.SetBannerStarted(true)
 		Debug.Notification("The forts will not stay quiet.")
 	else
-		GatherHome()
+		SettleHomes()
 		Debug.Notification("Your banner is planted.")
 	endif
 EndFunction
@@ -171,7 +177,7 @@ Function DropExtraBanners()
 			Main.SetBannerCarried(false)
 			Debug.Notification("The extra banner is gone.")
 			Debug.Trace("[DW] kept the original banner, removed the duplicate")
-			GatherHome()
+			SettleHomes()
 		endif
 		return
 	endif
@@ -193,7 +199,7 @@ Function DropExtraBanners()
 	Debug.Trace("[DW] reclaimed the planted banner")
 	if n > 1
 		Debug.Notification("The extra banner is gone.")
-		GatherHome()
+		SettleHomes()
 	endif
 EndFunction
 
@@ -363,6 +369,7 @@ Actor Function SwearDominion(Actor who)
 		endif
 		slot = bearers.GetSize()
 	endif
+	PointBanner()
 	Main.MoveNear(copy, Main.GetPlantedBanner(), slot)
 	Main.RaiseModel(copy)
 	copy.EvaluatePackage()
@@ -390,6 +397,7 @@ Function CallToArms()
 		return
 	endif
 	Main.TryBeginHunt()
+	Main.TryBeginRaid()
 	bool fighting = WarlordEventActive()
 	Main.SetEscorting(!fighting)
 	if Main.GetEscorting()
@@ -397,21 +405,23 @@ Function CallToArms()
 	else
 		Main.SetEscortPolls(0)
 	endif
+	ClearStuckTrack()
 	int sent = 0
 	int i = 0
 	int n = bearers.GetSize()
+	int before = active.GetSize()
+	Actor player = Game.GetPlayer()
 	while i < n && sent < 20
 		Actor who = bearers.GetAt(i) as Actor
 		if Main.CanMuster(who) && active.Find(who) < 0
 			active.AddForm(who)
 			RememberBearer(who)
 			Main.JoinMuster(who, fighting)
-			Actor player = Game.GetPlayer()
 			if player
 				Main.MoveNear(who, player, sent)
 			endif
 			who.EvaluatePackage()
-			Main.AnnounceSummon(who)
+			AnnounceCalled(who)
 			sent += 1
 			if sent == 1
 				string name = who.GetDisplayName()
@@ -451,24 +461,35 @@ Function CallToArms()
 			Debug.Trace("[DW] call to arms, escort")
 		endif
 		SpendCall(fighting)
+		player = Game.GetPlayer()
+		int j = before
+		int m = active.GetSize()
+		while player && j < m
+			Actor called = active.GetAt(j) as Actor
+			if called && !called.IsDead() && !called.IsDisabled()
+				Main.SettleNear(called, player)
+			endif
+			j += 1
+		endwhile
 	endif
 EndFunction
 
 bool Function WarlordEventActive()
-	if !MusterEnemy()
+	Actor enemy = MusterEnemy()
+	if !enemy
 		return false
 	endif
-	if Main.GetHuntShown()
+	if Main.GetHuntShown() || Main.GetRaidShown()
 		return true
 	endif
 	Actor player = Game.GetPlayer()
-	if !player || !Main.GetLiveBoss()
+	if !player
 		return false
 	endif
 	if Main.IsFortLocation(player.GetCurrentLocation())
 		return true
 	endif
-	float dist = player.GetDistance(Main.GetLiveBoss())
+	float dist = player.GetDistance(enemy)
 	if dist > 100.0 && dist < 6000.0
 		return true
 	endif
@@ -483,23 +504,57 @@ ObjectReference Function MusterRally()
 EndFunction
 
 Actor Function MusterEnemy()
-	if Main.GetOccupied() && !Main.GetAlliance() && Main.GetLiveBoss() && !Main.GetLiveBoss().IsDead() && !Main.GetLiveBoss().IsDisabled()
+	if Main.GetAlliance()
+		Actor raid = Main.GetRaidBoss()
+		if raid && !raid.IsDead() && !raid.IsDisabled()
+			return raid
+		endif
+		return None
+	endif
+	if Main.GetOccupied() && Main.GetLiveBoss() && !Main.GetLiveBoss().IsDead() && !Main.GetLiveBoss().IsDisabled()
 		return Main.GetLiveBoss()
 	endif
 	return None
 EndFunction
 
-Function ReleaseMuster()
+Function AnnounceCalled(Actor who)
+	if !who
+		return
+	endif
+	bool marked = false
+	if Main.GetAlliance() && MusterEnemy()
+		DW_Raid raid = Main.RaidQuest()
+		if raid
+			marked = raid.MarkSummoned(who)
+		endif
+	else
+		DW_Hunt hunt = Main.HuntQuest()
+		if hunt
+			marked = hunt.MarkSummoned(who)
+		endif
+	endif
+	if marked
+		Main.PlaySummonEffect(who)
+	endif
+EndFunction
+
+int Function ReleaseMuster()
 	Main.SetEscorting(false)
 	Main.SetEscortPolls(0)
+	ClearStuckTrack()
 	DW_Hunt hunt = Main.HuntQuest()
 	if hunt
 		hunt.ClearSummoned()
 	endif
+	DW_Raid raid = Main.RaidQuest()
+	if raid
+		raid.ClearSummoned()
+	endif
 	FormList active = Main.ActiveMuster()
 	if !active
-		return
+		return 0
 	endif
+	int sent = 0
 	int i = active.GetSize() - 1
 	while i >= 0
 		Actor who = active.GetAt(i) as Actor
@@ -510,9 +565,10 @@ Function ReleaseMuster()
 			if muster
 				who.RemoveFromFaction(muster)
 			endif
-			if Main.GetPlantedBanner() && !Main.GetBannerCarried() && !Main.IsFollowerActor(who) && !who.IsDead()
+			if Main.GetPlantedBanner() && !Main.GetBannerCarried() && !BlocksReturn(who) && !who.IsDead()
 				CalmSworn(who)
 				SendHome(who, i)
+				sent += 1
 			endif
 		endif
 		if entry
@@ -520,31 +576,50 @@ Function ReleaseMuster()
 		endif
 		i -= 1
 	endwhile
+	return sent
 EndFunction
 
-Function GatherHome()
+; The bleedout release runs while the raider is still a target, and the muster
+; effect can walk them back. Call this again once that target is gone.
+Function SendSwornHome()
+	int sent = ReleaseMuster()
+	sent += AnchorHomes()
+	if sent > 0
+		Debug.Notification("Your sworn warlords return to the banner.")
+		Debug.Trace("[DW] sworn sent home " + sent)
+	endif
+EndFunction
+
+Function SettleHomes()
+	AnchorHomes()
+EndFunction
+
+int Function GatherHome()
 	if !Main.GetPlantedBanner() || Main.GetBannerCarried()
-		return
+		return 0
 	endif
 	FormList bearers = Main.BannerBearers()
 	FormList active = Main.ActiveMuster()
 	if !bearers
-		return
+		return 0
 	endif
+	int sent = 0
 	int i = 0
 	int n = bearers.GetSize()
 	while i < n
 		Actor who = bearers.GetAt(i) as Actor
-		if who && !who.IsDead() && !who.IsDisabled() && !Main.IsFollowerActor(who)
+		if who && !who.IsDead() && !who.IsDisabled() && !BlocksReturn(who)
 			if !active || active.Find(who) < 0
 				float dist = who.GetDistance(Main.GetPlantedBanner())
 				if dist <= 0.0 || dist > 900.0
 					SendHome(who, i)
+					sent += 1
 				endif
 			endif
 		endif
 		i += 1
 	endwhile
+	return sent
 EndFunction
 
 Function SendHome(Actor who, int slot)
@@ -554,8 +629,140 @@ Function SendHome(Actor who, int slot)
 	CalmSworn(who)
 	who.StopCombat()
 	who.StopCombatAlarm()
-	Main.MoveNear(who, Main.GetPlantedBanner(), slot)
-	who.EvaluatePackage()
+	; Follow can leave the teammate flag set. The old home package then walked
+	; them back to where they were first placed, which is not this banner.
+	who.SetPlayerTeammate(false, false)
+	PointBanner()
+	ObjectReference banner = Main.GetPlantedBanner()
+	Main.MoveNear(who, banner, slot)
+	if banner && banner.Is3DLoaded()
+		Main.SettleNear(who, banner)
+	else
+		who.EvaluatePackage()
+	endif
+EndFunction
+
+Function PointBanner()
+	ObjectReference banner = Main.GetPlantedBanner()
+	Quest home = Main.BannerHomeQuest()
+	if !banner || !home
+		return
+	endif
+	if !home.IsRunning()
+		home.Start()
+	endif
+	ReferenceAlias slot = home.GetAlias(0) as ReferenceAlias
+	if slot
+		slot.ForceRefTo(banner)
+	endif
+EndFunction
+
+bool Function BlocksReturn(Actor who)
+	if !who
+		return true
+	endif
+	Faction followers = Main.FollowerFaction()
+	if followers && who.IsInFaction(followers)
+		return true
+	endif
+	return false
+EndFunction
+
+; Put every sworn warlord on the banner that is standing now. A distance
+; check treated the fort interior as "already home" and left them there.
+int Function AnchorHomes()
+	if !Main.GetPlantedBanner() || Main.GetBannerCarried()
+		return 0
+	endif
+	FormList bearers = Main.BannerBearers()
+	FormList active = Main.ActiveMuster()
+	if !bearers
+		return 0
+	endif
+	int sent = 0
+	int i = 0
+	int n = bearers.GetSize()
+	while i < n
+		Actor who = bearers.GetAt(i) as Actor
+		if who && !who.IsDead() && !who.IsDisabled() && !BlocksReturn(who)
+			if !active || active.Find(who) < 0
+				SendHome(who, i)
+				sent += 1
+			endif
+		endif
+		i += 1
+	endwhile
+	return sent
+EndFunction
+
+Function EnsureStuckTrack()
+	if !lastX || !lastY || !stuckTicks
+		lastX = new float[20]
+		lastY = new float[20]
+		stuckTicks = new int[20]
+		return
+	endif
+	if lastX.Length < 20
+		lastX = new float[20]
+		lastY = new float[20]
+		stuckTicks = new int[20]
+	endif
+EndFunction
+
+Function ClearStuckTrack()
+	lastX = None
+	lastY = None
+	stuckTicks = None
+EndFunction
+
+Function ClearStuckSlot(int slot)
+	if slot < 0 || slot >= 20 || !stuckTicks || !lastX || !lastY
+		return
+	endif
+	stuckTicks[slot] = 0
+	lastX[slot] = 0.0
+	lastY[slot] = 0.0
+EndFunction
+
+; Buried (or never loaded), or standing still far from the player for three
+; polls. Either way the warlord is not on walkable ground.
+bool Function NeedsRescue(Actor who, int slot)
+	Actor player = Game.GetPlayer()
+	if !who || !player || who.IsDead()
+		return false
+	endif
+	if Main.LandedBadly(who, player)
+		ClearStuckSlot(slot)
+		Debug.Trace("[DW] sworn warlord was buried, pulling " + who.GetDisplayName())
+		return true
+	endif
+	if slot < 0 || slot >= 20 || !who.Is3DLoaded()
+		return false
+	endif
+	EnsureStuckTrack()
+	float x = who.GetPositionX()
+	float y = who.GetPositionY()
+	float dx = x - lastX[slot]
+	float dy = y - lastY[slot]
+	bool fresh = lastX[slot] == 0.0 && lastY[slot] == 0.0
+	lastX[slot] = x
+	lastY[slot] = y
+	if fresh || who.IsInCombat()
+		stuckTicks[slot] = 0
+		return false
+	endif
+	float dist = who.GetDistance(player)
+	if dist > 600.0 && dx * dx + dy * dy < 900.0
+		stuckTicks[slot] = stuckTicks[slot] + 1
+	else
+		stuckTicks[slot] = 0
+	endif
+	if stuckTicks[slot] < 3
+		return false
+	endif
+	ClearStuckSlot(slot)
+	Debug.Trace("[DW] sworn warlord was stuck, pulling " + who.GetDisplayName())
+	return true
 EndFunction
 
 Function AdvanceMuster()
@@ -590,7 +797,10 @@ Function AdvanceMuster()
 			if ring && token && who.GetParentCell() && !who.WornHasKeyword(token)
 				who.EquipItem(ring, false, true)
 			endif
-			Main.AnnounceSummon(who)
+			AnnounceCalled(who)
+			if NeedsRescue(who, i)
+				Main.PullToPlayer(who, i, true)
+			endif
 			if who.GetParentCell()
 				PursueBoss(who)
 			endif
@@ -658,7 +868,11 @@ Function TickEscort(FormList active)
 			who.SetActorValue("Aggression", 0)
 			who.SetActorValue("Confidence", 4)
 			who.SetActorValue("Assistance", 1)
-			Main.PullToPlayer(who, i)
+			if NeedsRescue(who, i)
+				Main.PullToPlayer(who, i, true)
+			else
+				Main.PullToPlayer(who, i)
+			endif
 		endif
 		i += 1
 	endwhile
@@ -670,11 +884,14 @@ Function TickEscort(FormList active)
 EndFunction
 
 Function PursueBoss(Actor who)
-	if Main.GetEscorting() || !who || who.IsDead() || who.IsDisabled() || !who.GetParentCell()
+	; Downing stays set through the yield wait. A bleeding raider is still
+	; MusterEnemy until the raid is dismissed, and this effect was walking
+	; the sworn warlords back to the fort after they had been sent home.
+	if Main.GetEscorting() || Main.GetDowning() || Main.GetFateOpen() || !who || who.IsDead() || who.IsDisabled() || !who.GetParentCell()
 		return
 	endif
 	Actor enemy = MusterEnemy()
-	if !enemy
+	if !enemy || enemy.IsBleedingOut()
 		return
 	endif
 	who.SetActorValue("Aggression", 2)
@@ -708,16 +925,9 @@ Function PursueBoss(Actor who)
 		who.StartCombat(foe)
 		return
 	endif
-	Cell bossCell = enemy.GetParentCell()
-	Cell ourCell = who.GetParentCell()
-	if bossCell && ourCell == bossCell
-		float dist = who.GetDistance(enemy)
-		if dist <= 0.0 || dist > 450.0
-			who.PathToReference(enemy, 1.0)
-		endif
-	else
-		who.PathToReference(enemy, 1.0)
-	endif
+	; PathToReference blocks until arrival. A warlord who could not reach the
+	; boss held the poll forever, and no raid timer was checked after that.
+	who.EvaluatePackage()
 	who.StartCombat(enemy)
 EndFunction
 
@@ -784,6 +994,7 @@ Function AdoptBearers()
 		CalmSworn(who)
 		i += 1
 	endwhile
+	AnchorHomes()
 EndFunction
 
 Function CalmSworn(Actor who)
@@ -820,6 +1031,14 @@ Function CalmSworn(Actor who)
 	if !marching
 		who.StopCombat()
 		who.StopCombatAlarm()
+	endif
+	if Main.SwornEssential
+		ActorBase base = who.GetActorBase()
+		if base
+			base.SetProtected(false)
+			base.SetEssential(true)
+		endif
+		who.SetNoBleedoutRecovery(false)
 	endif
 EndFunction
 
@@ -1078,6 +1297,10 @@ Actor Function EnsureUniqueSworn(Actor who)
 	DW_Hunt hunt = Main.HuntQuest()
 	if hunt
 		hunt.RetargetSummon(who, copy)
+	endif
+	DW_Raid raid = Main.RaidQuest()
+	if raid
+		raid.RetargetSummon(who, copy)
 	endif
 	Main.DropMusterSpell(who)
 	Main.DropModel(who)

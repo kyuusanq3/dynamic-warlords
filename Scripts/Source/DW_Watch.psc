@@ -8,17 +8,25 @@ Scriptname DW_Watch extends DW_Fate
 
     Servitude gives her a Ring of Dominion and sends a copy of her to the
     banner. She is not a follower. Call to Arms summons ring wearers who are
-    not followers. Near the fort, or while the hunt is up, they fight. Away
-    from both, they follow for a short while and then return to the banner.
+    not followers. Near the fort, or while the hunt or a raid is up, they
+    fight. Away from both, they follow for a short while and then return to
+    the banner.
 
     The garrison is five in the keep and ten on the walls, gates, and
     courtyard. A later rank or a larger party adds a few more outside.
-    Alliance keeps her at the fort. She is friendly, clears non-essential
-    corpses, and the fifteen garrison posts fill at once. Those guards are
-    not hostile to her.
+    Alliance keeps her at the fort. She is friendly and clears non-essential
+    corpses. Fifteen guards spawn at once: ten outside (six warriors, three
+    archers, one mage) and five in the keep (three warriors, one archer, one
+    mage). Archers and mages take the high posts. They are their own faction,
+    in fixed kits, and they do not turn on the player, followers, or sworn
+    warlords. A fallen guard is replaced when a raid is driven off. Contract
+    posts can hire more guards at the same time.
     Instead of another garrison, a raid spawns outside and attacks once the
     player is near or fast-travels in. Their target is the allied boss.
-    A beaten raid boss gets the same choice without Alliance.
+    A quest marks that warlord until they are beaten. The fate choice is
+    servitude or execution. The sworn warlords then go back to the banner
+    that is planted now, not the spot where they were first created. The
+    ally stays.
 
     Only one enemy warlord is ever enabled. After she falls, the respawn
     timer runs out on its own and the next garrison appears wherever the

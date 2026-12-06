@@ -87,21 +87,52 @@ int Function WakeRange(int start, int count)
 	return woken
 EndFunction
 
-int Function Wake(Actor garrison, bool isBoss, bool woman)
+int Function Wake(Actor garrison, bool isBoss, bool woman, bool raidLine = false)
 	if !garrison || garrison == keptFollower
 		return 0
 	endif
-	if garrison.IsDead()
-		garrison.Resurrect()
-	endif
-	garrison.Reset()
-	garrison.MoveToMyEditorLocation()
-	; Reset enables the actor and can rebuild the skeleton. Put that model
-	; away again before SetRace or a head swap. HDT-SMP crashes if those run
-	; while it is still walking the old body. A warlord still has to rise:
-	; skipping her left fighters in the fort and no quest.
+	; Resurrect and Reset rebuild the skeleton. HDT-SMP crashes if either
+	; runs while it is still stepping the old body, which is what a fresh
+	; corpse is. DropModel leaves that ragdoll alone. If it is still drawn,
+	; skip the actor and let a later wake try once the model is gone.
 	bool safe = ModelIsDown(garrison)
+	if !safe
+		Debug.Trace("[DW] Wake skipped, model still loaded.")
+		return 0
+	endif
+	; Reset enables the body, and the race swap below disables it again.
+	; Inside the loaded area that is a skeleton built and torn down while
+	; HDT-SMP is still attaching to it, once per raider. A living actor that
+	; is already disabled has nothing for Reset to restore.
+	if garrison.IsDead() || !garrison.IsDisabled()
+		if garrison.IsDead()
+			garrison.Resurrect()
+		endif
+		garrison.Reset()
+		; Let SMP finish taking the new skeleton before it is put away.
+		int spins = 0
+		while !garrison.IsDisabled() && !garrison.Is3DLoaded() && spins < 10
+			Utility.Wait(0.1)
+			spins += 1
+		endwhile
+		if garrison.Is3DLoaded()
+			Utility.Wait(0.5)
+		endif
+	endif
+	garrison.MoveToMyEditorLocation()
+	; A save that already loaded the old line keeps those wilderness coords.
+	; The plugin now places them on the midpoint; this covers the old save.
+	if raidLine || (isBoss && wakingRaid)
+		PullTowardFort(garrison)
+	endif
+	; Reset enables the actor and can rebuild the skeleton. Put that model
+	; away again before SetRace or a head swap. A warlord still has to rise:
+	; skipping her left fighters in the fort and no quest.
+	safe = ModelIsDown(garrison)
 	if !safe && !isBoss
+		; Reset already enabled them. Leaving that body up is how a raider
+		; sticks in a T-pose when the skeleton never finished loading.
+		garrison.Disable(false)
 		Debug.Trace("[DW] Wake skipped, model still loaded.")
 		return 0
 	endif
@@ -125,6 +156,7 @@ int Function Wake(Actor garrison, bool isBoss, bool woman)
 		if raidFac
 			garrison.AddToFaction(raidFac)
 		endif
+		SteelRaider(garrison)
 	elseif isBoss
 		liveBoss = garrison
 		bossName = RollName(woman, garrison.GetRace())
@@ -154,6 +186,56 @@ int Function Wake(Actor garrison, bool isBoss, bool woman)
 		CorrectBeastBody(garrison)
 	endif
 	return 1
+EndFunction
+
+; Old saves still hold the line that stood 5000 past the outer post, about
+; 7000 from the fort marker. The new line is about 4000 out. Halve whatever
+; gap is still longer than that, and keep their height so they stay on the ground.
+Function PullTowardFort(Actor who)
+	ObjectReference marker = Game.GetFormFromFile(0x00000940, "DynamicWarlords.esp") as ObjectReference
+	if !who || !marker
+		return
+	endif
+	; GetDistance is 0 while the body is still disabled, so measure from positions.
+	float dx = who.GetPositionX() - marker.GetPositionX()
+	float dy = who.GetPositionY() - marker.GetPositionY()
+	if (dx * dx + dy * dy) < 30250000.0
+		return
+	endif
+	who.SetPosition((who.GetPositionX() + marker.GetPositionX()) * 0.5, (who.GetPositionY() + marker.GetPositionY()) * 0.5, who.GetPositionZ())
+EndFunction
+
+; Brave archers quit after the first deaths. Foolhardy and very aggressive
+; keep a raider in the attack instead of waiting to be approached.
+Function SteelRaider(Actor who)
+	if !who
+		return
+	endif
+	who.SetActorValue("Aggression", 2)
+	who.SetActorValue("Confidence", 4)
+	who.SetActorValue("Assistance", 2)
+EndFunction
+
+; Several EnableNoWait calls in one burst leave a couple of skeletons in a
+; T-pose. Wait until this body is actually drawn, then force the default idle,
+; before the next raider is reset.
+Function SettleBody(Actor who)
+	Actor player = Game.GetPlayer()
+	if !who || who.IsDisabled() || who.IsDead() || !player
+		return
+	endif
+	if player.GetDistance(who) > 12000.0
+		return
+	endif
+	int spins = 0
+	while !who.Is3DLoaded() && spins < 10
+		Utility.Wait(0.1)
+		spins += 1
+	endwhile
+	if who.Is3DLoaded()
+		Debug.SendAnimationEvent(who, "IdleForceDefaultState")
+		Utility.Wait(0.15)
+	endif
 EndFunction
 
 Function DismissList(int listId)
@@ -206,22 +288,38 @@ Function Dismiss(Actor garrison)
 	endif
 EndFunction
 
-Function ClearFortCorpses()
-	Actor player = Game.GetPlayer()
-	if player
-		ClearCorpses(player.GetParentCell())
+bool Function IsFortGuard(Actor who)
+	if !who || !fortGuards
+		return false
 	endif
-	if allyBoss
-		ClearCorpses(allyBoss.GetParentCell())
-	endif
-	if liveBoss
-		ClearCorpses(liveBoss.GetParentCell())
-	endif
+	int i = 0
+	while i < fortGuards.Length
+		if fortGuards[i] == who
+			return true
+		endif
+		i += 1
+	endwhile
+	return false
 EndFunction
 
-Function ClearCorpses(Cell here)
+bool Function ClearFortCorpses()
+	bool leftLoaded = false
+	Actor player = Game.GetPlayer()
+	if player
+		leftLoaded = ClearCorpses(player.GetParentCell()) || leftLoaded
+	endif
+	if allyBoss
+		leftLoaded = ClearCorpses(allyBoss.GetParentCell()) || leftLoaded
+	endif
+	if liveBoss
+		leftLoaded = ClearCorpses(liveBoss.GetParentCell()) || leftLoaded
+	endif
+	return leftLoaded
+EndFunction
+
+bool Function ClearCorpses(Cell here)
 	if !here
-		return
+		return false
 	endif
 	int refKind = 62
 	int n = here.GetNumRefs(62)
@@ -229,19 +327,28 @@ Function ClearCorpses(Cell here)
 		refKind = 43
 		n = here.GetNumRefs(43)
 	endif
+	bool leftLoaded = false
 	int i = 0
 	while i < n
 		Actor who = here.GetNthRef(i, refKind) as Actor
-		if who && who != Game.GetPlayer() && who != allyBoss && who != keptFollower && who != liveBoss && who != raidBoss
+		if who && who != Game.GetPlayer() && who != allyBoss && who != keptFollower && who != liveBoss && who != raidBoss && !IsFortGuard(who)
 			if who.IsDead() && !who.IsDisabled()
 				ActorBase base = who.GetActorBase()
 				if base && !base.IsEssential() && !base.IsUnique()
-					DropModel(who)
+					; The ragdoll is still the skeleton HDT-SMP is stepping.
+					; Disable here frees those nodes mid-step. Try again once
+					; the model has unloaded on its own.
+					if who.Is3DLoaded()
+						leftLoaded = true
+					else
+						DropModel(who)
+					endif
 				endif
 			endif
 		endif
 		i += 1
 	endwhile
+	return leftLoaded
 EndFunction
 
 Function EnforceOneWarlord()

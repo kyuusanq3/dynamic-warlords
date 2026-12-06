@@ -19,6 +19,7 @@ Actor Property HallBenchF Auto
 Actor Property BossRefF Auto
 bool Property FemalesOnly = true Auto
 bool Property SwornMarkers = false Auto
+bool Property PostMarkers = false Auto
 bool Property SwornEssential = false Auto
 float Property CombatScale = 1.0 Auto
 float Property RespawnDays = 0.25 Auto
@@ -39,6 +40,7 @@ int Property bossTrait Auto Hidden
 string Property bossName Auto Hidden
 string Property lastBossName Auto Hidden
 bool Property huntShown Auto Hidden
+bool Property raidShown Auto Hidden
 bool Property alliance Auto Hidden
 Actor Property allyBoss Auto Hidden
 string Property allyName Auto Hidden
@@ -60,6 +62,10 @@ Actor Property pendingBoss Auto Hidden
 Actor Property keptFollower Auto Hidden
 bool Property corpsesCleared Auto Hidden
 int Property hires Auto Hidden
+Actor[] Property fortGuards Auto Hidden
+int[] Property guardRoles Auto Hidden
+ObjectReference[] Property guardAnchors Auto Hidden
+int Property guardLooks Auto Hidden
 bool Property partyCached Auto Hidden
 int Property cachedParty Auto Hidden
 bool Property callGranted Auto Hidden
@@ -71,6 +77,8 @@ bool Property bannerStarted Auto Hidden
 bool Property bannerCarried Auto Hidden
 bool Property bannerLifted Auto Hidden
 bool Property spawning Auto Hidden
+float Property spawnStarted Auto Hidden
+float Property raidSpawnedAt Auto Hidden
 ObjectReference Property plantedBanner Auto Hidden
 Actor[] Property bannerRoster Auto Hidden
 Actor[] Property swornCache Auto Hidden
@@ -196,6 +204,10 @@ bool Function GetHuntShown()
 	return huntShown
 EndFunction
 
+bool Function GetRaidShown()
+	return raidShown
+EndFunction
+
 bool Function GetAlliance()
 	return alliance
 EndFunction
@@ -224,6 +236,20 @@ bool Function IsEnemy(Actor a, Actor player)
 	endif
 	if a == keptFollower || a == allyBoss
 		return false
+	endif
+	; A guard who is mid-fight still looks hostile. Sworn warlords ask this
+	; before they pick a target, so the fort's own people are never a foe.
+	Faction raidFac = RaidFaction()
+	bool raiding = raidFac && a.GetFactionRank(raidFac) >= 0
+	if !raiding
+		Faction guards = GuardFaction()
+		if guards && a.GetFactionRank(guards) >= 0
+			return false
+		endif
+		Faction allies = AllyFaction()
+		if allies && a.GetFactionRank(allies) >= 0
+			return false
+		endif
 	endif
 	if a.IsHostileToActor(player)
 		return true
@@ -365,6 +391,17 @@ string Function GetBossName()
 	return bossName
 EndFunction
 
+Actor Function GetRaidBoss()
+	return raidBoss
+EndFunction
+
+string Function GetRaidBossName()
+	if raidBossName == ""
+		return "the raider"
+	endif
+	return raidBossName
+EndFunction
+
 Function FinishHunt()
 	DW_Hunt hunt = HuntQuest()
 	if hunt
@@ -402,6 +439,48 @@ Function TryBeginHunt()
 	endif
 	huntShown = true
 	Debug.Trace("[DW] hunt marked " + bossName + " rank " + occupationRank)
+EndFunction
+
+Function FinishRaid()
+	DW_Raid raid = RaidQuest()
+	if raid
+		raid.Finish()
+	endif
+	raidShown = false
+EndFunction
+
+Function AbortRaid()
+	DW_Raid raid = RaidQuest()
+	if raid
+		raid.Abort()
+	endif
+	raidShown = false
+EndFunction
+
+Function TryBeginRaid()
+	if !raidSpawned || !raidBoss || raidBoss.IsDead() || raidBoss.IsBleedingOut() || raidBoss.IsDisabled()
+		return
+	endif
+	DW_Raid raid = RaidQuest()
+	if !raid
+		Debug.Trace("[DW] raid quest missing.")
+		return
+	endif
+	if raidShown && raid.IsRunning()
+		return
+	endif
+	if !raid.Begin()
+		if raid.IsRunning()
+			raid.Stop()
+		endif
+		raid.Reset()
+		if !raid.Begin()
+			Debug.Trace("[DW] raid begin failed for " + raidBossName)
+			return
+		endif
+	endif
+	raidShown = true
+	Debug.Trace("[DW] raid marked " + raidBossName)
 EndFunction
 
 Function GrantCallKit()
@@ -496,6 +575,12 @@ EndFunction
 Function GatherHome()
 	if Company
 		Company.GatherHome()
+	endif
+EndFunction
+
+Function SendSwornHome()
+	if Company
+		Company.SendSwornHome()
 	endif
 EndFunction
 
@@ -605,9 +690,12 @@ Function SetSwornEssential(bool on)
 		if who
 			ActorBase base = who.GetActorBase()
 			if base
-				base.SetEssential(on)
 				if on
 					base.SetProtected(false)
+					base.SetEssential(true)
+					who.SetNoBleedoutRecovery(false)
+				else
+					base.SetEssential(false)
 				endif
 			endif
 		endif
@@ -620,6 +708,81 @@ Function SetSwornMarkers(bool on)
 	DW_Hunt hunt = HuntQuest()
 	if hunt
 		hunt.RefreshSwornMarkers(on)
+	endif
+	DW_Raid raid = RaidQuest()
+	if raid
+		raid.RefreshSwornMarkers(on)
+	endif
+EndFunction
+
+Function SetPostMarkers(bool on)
+	PostMarkers = on
+	DW_Posts posts = PostsQuest()
+	if posts
+		posts.RefreshMarkers(on)
+	endif
+EndFunction
+
+Function PlaceContract(int kind)
+	Activator postBase = ContractPost(kind)
+	Potion contract = ContractItem(kind)
+	Actor player = Game.GetPlayer()
+	if !postBase || !player
+		return
+	endif
+	ObjectReference post = player.PlaceAtMe(postBase, 1, true, false)
+	if !post
+		if contract
+			player.AddItem(contract, 1, false)
+		endif
+		return
+	endif
+	post.MoveTo(player, 0.0, 150.0, 0.0, false)
+	post.SetAngle(0.0, 0.0, player.GetAngleZ() + 180.0)
+	DW_Posts posts = PostsQuest()
+	bool placed = false
+	if posts
+		placed = posts.Register(post)
+	endif
+	if !placed
+		post.Disable()
+		post.Delete()
+		if contract
+			player.AddItem(contract, 1, false)
+		endif
+		Debug.Notification("You cannot place another hiring post.")
+		return
+	endif
+	Debug.Trace("[DW] placed contract " + kind)
+EndFunction
+
+Function OpenContractShop(Actor speaker)
+	if !speaker
+		return
+	endif
+	; The buy list hides her gear. The contracts have to be on her, because a
+	; merchant chest in another cell never showed up in the barter menu.
+	StockContract(speaker, ContractItem(0))
+	StockContract(speaker, ContractItem(1))
+	StockContract(speaker, ContractItem(2))
+	Debug.Trace("[DW] contract shop " + speaker.GetItemCount(ContractItem(0)) + "/" + speaker.GetItemCount(ContractItem(1)) + "/" + speaker.GetItemCount(ContractItem(2)))
+	speaker.ShowBarterMenu()
+EndFunction
+
+Function StockContract(ObjectReference chest, Form item)
+	if !chest || !item
+		return
+	endif
+	int have = chest.GetItemCount(item)
+	if have < 5
+		chest.AddItem(item, 5 - have, true)
+	endif
+EndFunction
+
+Function UnregisterPost(ObjectReference post)
+	DW_Posts posts = PostsQuest()
+	if posts
+		posts.Unregister(post)
 	endif
 EndFunction
 

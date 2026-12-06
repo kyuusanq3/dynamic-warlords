@@ -27,7 +27,9 @@ Copy-Item (Join-Path $root "Scripts\DW_MainController.pex") (Join-Path $dest "Sc
 Copy-Item (Join-Path $root "Scripts\DW_MCM.pex") (Join-Path $dest "Scripts\DW_MCM.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_PlayerAlias.pex") (Join-Path $dest "Scripts\DW_PlayerAlias.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Hunt.pex") (Join-Path $dest "Scripts\DW_Hunt.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_Raid.pex") (Join-Path $dest "Scripts\DW_Raid.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_BossActor.pex") (Join-Path $dest "Scripts\DW_BossActor.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_GuardActor.pex") (Join-Path $dest "Scripts\DW_GuardActor.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_FateAlliance.pex") (Join-Path $dest "Scripts\DW_FateAlliance.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_FateServitude.pex") (Join-Path $dest "Scripts\DW_FateServitude.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_FateSlay.pex") (Join-Path $dest "Scripts\DW_FateSlay.pex") -Force
@@ -35,6 +37,10 @@ Copy-Item (Join-Path $root "Scripts\DW_Banner.pex") (Join-Path $dest "Scripts\DW
 Copy-Item (Join-Path $root "Scripts\DW_Token.pex") (Join-Path $dest "Scripts\DW_Token.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_CallEffect.pex") (Join-Path $dest "Scripts\DW_CallEffect.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_MusterEffect.pex") (Join-Path $dest "Scripts\DW_MusterEffect.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_Posts.pex") (Join-Path $dest "Scripts\DW_Posts.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_ContractEffect.pex") (Join-Path $dest "Scripts\DW_ContractEffect.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_ContractShop.pex") (Join-Path $dest "Scripts\DW_ContractShop.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_HirePost.pex") (Join-Path $dest "Scripts\DW_HirePost.pex") -Force
 Copy-Item (Join-Path $root "Seq\DynamicWarlords.seq") (Join-Path $dest "Seq\DynamicWarlords.seq") -Force
 
 $meta = @"
@@ -89,7 +95,9 @@ Copy-Item (Join-Path $root "Scripts\DW_MainController.pex") (Join-Path $stage "S
 Copy-Item (Join-Path $root "Scripts\DW_MCM.pex") (Join-Path $stage "Scripts\DW_MCM.pex")
 Copy-Item (Join-Path $root "Scripts\DW_PlayerAlias.pex") (Join-Path $stage "Scripts\DW_PlayerAlias.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Hunt.pex") (Join-Path $stage "Scripts\DW_Hunt.pex")
+Copy-Item (Join-Path $root "Scripts\DW_Raid.pex") (Join-Path $stage "Scripts\DW_Raid.pex")
 Copy-Item (Join-Path $root "Scripts\DW_BossActor.pex") (Join-Path $stage "Scripts\DW_BossActor.pex")
+Copy-Item (Join-Path $root "Scripts\DW_GuardActor.pex") (Join-Path $stage "Scripts\DW_GuardActor.pex")
 Copy-Item (Join-Path $root "Scripts\DW_FateAlliance.pex") (Join-Path $stage "Scripts\DW_FateAlliance.pex")
 Copy-Item (Join-Path $root "Scripts\DW_FateServitude.pex") (Join-Path $stage "Scripts\DW_FateServitude.pex")
 Copy-Item (Join-Path $root "Scripts\DW_FateSlay.pex") (Join-Path $stage "Scripts\DW_FateSlay.pex")
@@ -97,6 +105,10 @@ Copy-Item (Join-Path $root "Scripts\DW_Banner.pex") (Join-Path $stage "Scripts\D
 Copy-Item (Join-Path $root "Scripts\DW_Token.pex") (Join-Path $stage "Scripts\DW_Token.pex")
 Copy-Item (Join-Path $root "Scripts\DW_CallEffect.pex") (Join-Path $stage "Scripts\DW_CallEffect.pex")
 Copy-Item (Join-Path $root "Scripts\DW_MusterEffect.pex") (Join-Path $stage "Scripts\DW_MusterEffect.pex")
+Copy-Item (Join-Path $root "Scripts\DW_Posts.pex") (Join-Path $stage "Scripts\DW_Posts.pex")
+Copy-Item (Join-Path $root "Scripts\DW_ContractEffect.pex") (Join-Path $stage "Scripts\DW_ContractEffect.pex")
+Copy-Item (Join-Path $root "Scripts\DW_ContractShop.pex") (Join-Path $stage "Scripts\DW_ContractShop.pex")
+Copy-Item (Join-Path $root "Scripts\DW_HirePost.pex") (Join-Path $stage "Scripts\DW_HirePost.pex")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Catalog.psc") (Join-Path $stage "Scripts\Source\DW_Catalog.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Records.psc") (Join-Path $stage "Scripts\Source\DW_Records.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Actor.psc") (Join-Path $stage "Scripts\Source\DW_Actor.psc")
@@ -111,7 +123,9 @@ Copy-Item (Join-Path $root "Scripts\Source\DW_MainController.psc") (Join-Path $s
 Copy-Item (Join-Path $root "Scripts\Source\DW_MCM.psc") (Join-Path $stage "Scripts\Source\DW_MCM.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_PlayerAlias.psc") (Join-Path $stage "Scripts\Source\DW_PlayerAlias.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Hunt.psc") (Join-Path $stage "Scripts\Source\DW_Hunt.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_Raid.psc") (Join-Path $stage "Scripts\Source\DW_Raid.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_BossActor.psc") (Join-Path $stage "Scripts\Source\DW_BossActor.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_GuardActor.psc") (Join-Path $stage "Scripts\Source\DW_GuardActor.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_FateAlliance.psc") (Join-Path $stage "Scripts\Source\DW_FateAlliance.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_FateServitude.psc") (Join-Path $stage "Scripts\Source\DW_FateServitude.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_FateSlay.psc") (Join-Path $stage "Scripts\Source\DW_FateSlay.psc")
@@ -119,6 +133,10 @@ Copy-Item (Join-Path $root "Scripts\Source\DW_Banner.psc") (Join-Path $stage "Sc
 Copy-Item (Join-Path $root "Scripts\Source\DW_Token.psc") (Join-Path $stage "Scripts\Source\DW_Token.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_CallEffect.psc") (Join-Path $stage "Scripts\Source\DW_CallEffect.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_MusterEffect.psc") (Join-Path $stage "Scripts\Source\DW_MusterEffect.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_Posts.psc") (Join-Path $stage "Scripts\Source\DW_Posts.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_ContractEffect.psc") (Join-Path $stage "Scripts\Source\DW_ContractEffect.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_ContractShop.psc") (Join-Path $stage "Scripts\Source\DW_ContractShop.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_HirePost.psc") (Join-Path $stage "Scripts\Source\DW_HirePost.psc")
 Copy-Item (Join-Path $root "Seq\DynamicWarlords.seq") (Join-Path $stage "Seq\DynamicWarlords.seq")
 
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }

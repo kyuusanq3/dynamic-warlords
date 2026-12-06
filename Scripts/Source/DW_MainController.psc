@@ -5,11 +5,13 @@ bool helloShown
 bool watchNotified
 bool pollNoted
 int heartbeat
+bool ticking
+float tickStarted
 
 Event OnInit()
+	SettleBanner()
 	AdoptBearers()
 	GrantCallKit()
-	SettleBanner()
 	EnforceOneWarlord()
 	ScrubBeastRaces()
 	if !helloShown
@@ -23,9 +25,9 @@ Event OnInit()
 EndEvent
 
 Function OnGameReload()
+	SettleBanner()
 	AdoptBearers()
 	GrantCallKit()
-	SettleBanner()
 	EnforceOneWarlord()
 	ScrubBeastRaces()
 	RunPendingFate()
@@ -61,6 +63,14 @@ Event OnUpdateGameTime()
 EndEvent
 
 Event OnUpdate()
+	; Registered first: a tick that stalls must not end the poll.
+	RegisterForSingleUpdate(5.0)
+	float now = Utility.GetCurrentRealTime()
+	if ticking && now >= tickStarted && now - tickStarted < 180.0
+		return
+	endif
+	ticking = true
+	tickStarted = now
 	RunPendingFate()
 	NoteDifficulty()
 	if !pollNoted
@@ -70,7 +80,7 @@ Event OnUpdate()
 	heartbeat += 1
 	if heartbeat >= 12
 		heartbeat = 0
-		Debug.Trace("[DW] heartbeat " + StatusText())
+		Debug.Trace("[DW] heartbeat " + StatusText() + " raidSpawned=" + raidSpawned + " raidInHours=" + ((raidAtGameTime - Utility.GetCurrentGameTime()) * 24.0))
 		if plantedBanner && !bannerCarried
 			FormList marching = ActiveMuster()
 			if !marching || marching.GetSize() < 1
@@ -80,5 +90,5 @@ Event OnUpdate()
 	endif
 	Tick()
 	AdvanceMuster()
-	RegisterForSingleUpdate(5.0)
+	ticking = false
 EndEvent
