@@ -47,6 +47,8 @@ string Property allyName Auto Hidden
 float Property raidAtGameTime Auto Hidden
 bool Property raidSpawned Auto Hidden
 bool Property raidAttacking Auto Hidden
+; Raid warlord is up and marked, but not marching, until her line has spawned.
+bool Property raidBossHeld Auto Hidden
 Actor Property raidBoss Auto Hidden
 string Property raidBossName Auto Hidden
 Race Property raidBossRace Auto Hidden
@@ -79,6 +81,14 @@ bool Property bannerLifted Auto Hidden
 bool Property spawning Auto Hidden
 float Property spawnStarted Auto Hidden
 float Property raidSpawnedAt Auto Hidden
+; Legacy. Pre-placed raider refs were pre-styled across ticks; now the raid
+; mook rank is spawned fresh via PlaceActorAtMe and deleted on dismiss, so
+; these properties are no longer written. Kept for save compat with old games.
+bool Property raidPrepPending Auto Hidden
+int[] Property raidPrepPick Auto Hidden
+float Property raidPrepStarted Auto Hidden
+; Live raider mooks for this raid. Filled by SpawnRaid, drained by DismissRaid.
+Actor[] Property raidMooks Auto Hidden
 ObjectReference Property plantedBanner Auto Hidden
 Actor[] Property bannerRoster Auto Hidden
 Actor[] Property swornCache Auto Hidden

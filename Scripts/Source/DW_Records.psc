@@ -151,6 +151,31 @@ EffectShader Function SummonGlow()
 	return Game.GetFormFromFile(0x0003F811, "Skyrim.esm") as EffectShader
 EndFunction
 
+Idle Function HornIdle()
+	return Game.GetFormFromFile(0x000F6CCD, "Skyrim.esm") as Idle
+EndFunction
+
+Sound Function HornSound()
+	return Game.GetFormFromFile(0x000F5FFE, "Skyrim.esm") as Sound
+EndFunction
+
+; Blast and blow-horn idle together, with no wait between them. The clip
+; also plays this sound partway through. Callers that still own a cast
+; must InterruptCast first, or the idle lands on a live behavior graph.
+Function BlowHorn(Actor who)
+	if !who
+		return
+	endif
+	Sound blast = HornSound()
+	if blast
+		blast.Play(who)
+	endif
+	Idle pose = HornIdle()
+	if pose && !who.PlayIdle(pose)
+		Debug.Trace("[DW] blow horn idle refused.")
+	endif
+EndFunction
+
 Faction Function SwornFaction()
 	return Game.GetFormFromFile(0x000008C1, "DynamicWarlords.esp") as Faction
 EndFunction

@@ -1,6 +1,19 @@
 Scriptname DW_Actor extends DW_Records
 {Actor model, race, muster movement, and cleanup.}
 
+; A drawn weapon with no fight is the calm pose. Combat draws the weapon itself.
+Function SheathIfIdle(Actor who)
+	if who && !who.IsInCombat()
+		SheathDrawn(who)
+	endif
+EndFunction
+
+Function SheathDrawn(Actor who)
+	if who && !who.IsDead() && who.IsWeaponDrawn()
+		Debug.SendAnimationEvent(who, "SheathWeapon")
+	endif
+EndFunction
+
 Function HoldDown(Actor garrison)
 	ActorBase base = garrison.GetActorBase()
 	if base
@@ -240,7 +253,8 @@ Function JoinMuster(Actor who, bool fighting)
 	endif
 	who.SetActorValue("Confidence", 4)
 	if fighting
-		who.SetActorValue("Aggression", 2)
+		; Aggressive, not very aggressive. See PursueBoss.
+		who.SetActorValue("Aggression", 1)
 		who.SetActorValue("Assistance", 2)
 	else
 		who.SetActorValue("Aggression", 0)
@@ -321,6 +335,9 @@ bool Function BringToBoss(Actor who, Actor enemy)
 	MoveNear(who, player, MusterSlot(who))
 	SettleNear(who, player)
 	who.StartCombat(enemy)
+	if !enemy.IsInCombat()
+		enemy.StartCombat(who)
+	endif
 	Debug.Trace("[DW] muster followed the player inside to " + enemy.GetDisplayName())
 	return true
 EndFunction
@@ -569,12 +586,28 @@ Function DropModel(Actor who)
 		Debug.Trace("[DW] DropModel left a loaded corpse.")
 		return
 	endif
-	if !who.Is3DLoaded()
-		if !who.IsDisabled()
-			who.Disable(false)
-			WaitSeconds(0.1)
-		endif
+	if who.IsDisabled() && !who.Is3DLoaded()
 		return
+	endif
+	if !who.Is3DLoaded()
+		; Enabled in an attached cell with no 3D means a model load is queued
+		; on the background thread. Disabling now and swapping race or head
+		; parts frees data that load is still reading (QueuedCharacter crash).
+		Cell home = who.GetParentCell()
+		if home && home.IsAttached()
+			int waits = 0
+			while !who.Is3DLoaded() && waits < 30
+				WaitSeconds(0.1)
+				waits += 1
+			endwhile
+		endif
+		if !who.Is3DLoaded()
+			who.Disable(false)
+			WaitSeconds(0.5)
+			return
+		endif
+		; Let HDT-SMP finish attaching to the new skeleton before it goes away.
+		WaitSeconds(0.5)
 	endif
 	who.Disable(false)
 	int spins = 0

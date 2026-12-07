@@ -7,6 +7,7 @@ bool pollNoted
 int heartbeat
 bool ticking
 float tickStarted
+float heavyAt
 
 Event OnInit()
 	SettleBanner()
@@ -25,9 +26,13 @@ Event OnInit()
 EndEvent
 
 Function OnGameReload()
+	RedressHostiles()
 	SettleBanner()
 	AdoptBearers()
 	GrantCallKit()
+	if Company
+		Company.RecoverCall()
+	endif
 	EnforceOneWarlord()
 	ScrubBeastRaces()
 	RunPendingFate()
@@ -54,7 +59,11 @@ EndFunction
 Function StartPoll()
 	UnregisterForUpdate()
 	UnregisterForUpdateGameTime()
-	RegisterForSingleUpdate(5.0)
+	float interval = 5.0
+	if raidAttacking && PlayerNearFort() && !fateOpen && !downing
+		interval = 1.0
+	endif
+	RegisterForSingleUpdate(interval)
 EndFunction
 
 Event OnUpdateGameTime()
@@ -64,13 +73,31 @@ EndEvent
 
 Event OnUpdate()
 	; Registered first: a tick that stalls must not end the poll.
-	RegisterForSingleUpdate(5.0)
+	; A live raid near the player nudges combat every second. The heavy
+	; alliance work stays on the five second cadence.
+	float interval = 5.0
+	if raidAttacking && PlayerNearFort() && !fateOpen && !downing
+		interval = 1.0
+	endif
+	RegisterForSingleUpdate(interval)
 	float now = Utility.GetCurrentRealTime()
 	if ticking && now >= tickStarted && now - tickStarted < 180.0
 		return
 	endif
 	ticking = true
 	tickStarted = now
+	bool heavy = true
+	if interval < 5.0 && heavyAt > 0.0 && now >= heavyAt && now - heavyAt < 5.0
+		heavy = false
+	endif
+	if !heavy
+		if !fateOpen && !downing
+			PressFight()
+		endif
+		ticking = false
+		return
+	endif
+	heavyAt = now
 	RunPendingFate()
 	NoteDifficulty()
 	if !pollNoted

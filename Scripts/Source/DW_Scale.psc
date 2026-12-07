@@ -212,6 +212,10 @@ Function ScaleActor(Actor garrison, bool isBoss, bool fillHealth = true)
 		if damageMult > 1.9
 			damageMult = 1.9
 		endif
+		; Twice the tuned warlord, garrison chief and raid chief both.
+		; The cap above still bounds the trait stack before this double.
+		healthMult *= 2.0
+		damageMult *= 2.0
 		if trait == 2
 			speed = 140.0
 		endif
@@ -286,8 +290,7 @@ Function RescaleHostiles()
 	endif
 	if raidSpawned
 		RescaleIfUp(raidBoss, true)
-		RescaleList(0x0000085B)
-		RescaleList(0x0000085C)
+		RescaleArray(raidMooks)
 	endif
 	Debug.Trace("[DW] rescaled hostiles. strength " + GetCombatScale() + " health x" + GameHealthScale())
 EndFunction
@@ -310,6 +313,17 @@ Function RescaleList(int listId)
 	int i = 0
 	while i < refs.GetSize()
 		RescaleIfUp(refs.GetAt(i) as Actor, false)
+		i += 1
+	endwhile
+EndFunction
+
+Function RescaleArray(Actor[] refs)
+	if !refs
+		return
+	endif
+	int i = 0
+	while i < refs.Length
+		RescaleIfUp(refs[i], false)
 		i += 1
 	endwhile
 EndFunction

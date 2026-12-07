@@ -20,8 +20,12 @@ Copy-Item (Join-Path $root "Scripts\DW_Head.pex") (Join-Path $dest "Scripts\DW_H
 Copy-Item (Join-Path $root "Scripts\DW_Garrison.pex") (Join-Path $dest "Scripts\DW_Garrison.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Scale.pex") (Join-Path $dest "Scripts\DW_Scale.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Wake.pex") (Join-Path $dest "Scripts\DW_Wake.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_Ally.pex") (Join-Path $dest "Scripts\DW_Ally.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_Siege.pex") (Join-Path $dest "Scripts\DW_Siege.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Fate.pex") (Join-Path $dest "Scripts\DW_Fate.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Watch.pex") (Join-Path $dest "Scripts\DW_Watch.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_Muster.pex") (Join-Path $dest "Scripts\DW_Muster.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_Roster.pex") (Join-Path $dest "Scripts\DW_Roster.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Company.pex") (Join-Path $dest "Scripts\DW_Company.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_MainController.pex") (Join-Path $dest "Scripts\DW_MainController.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_MCM.pex") (Join-Path $dest "Scripts\DW_MCM.pex") -Force
@@ -88,8 +92,12 @@ Copy-Item (Join-Path $root "Scripts\DW_Head.pex") (Join-Path $stage "Scripts\DW_
 Copy-Item (Join-Path $root "Scripts\DW_Garrison.pex") (Join-Path $stage "Scripts\DW_Garrison.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Scale.pex") (Join-Path $stage "Scripts\DW_Scale.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Wake.pex") (Join-Path $stage "Scripts\DW_Wake.pex")
+Copy-Item (Join-Path $root "Scripts\DW_Ally.pex") (Join-Path $stage "Scripts\DW_Ally.pex")
+Copy-Item (Join-Path $root "Scripts\DW_Siege.pex") (Join-Path $stage "Scripts\DW_Siege.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Fate.pex") (Join-Path $stage "Scripts\DW_Fate.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Watch.pex") (Join-Path $stage "Scripts\DW_Watch.pex")
+Copy-Item (Join-Path $root "Scripts\DW_Muster.pex") (Join-Path $stage "Scripts\DW_Muster.pex")
+Copy-Item (Join-Path $root "Scripts\DW_Roster.pex") (Join-Path $stage "Scripts\DW_Roster.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Company.pex") (Join-Path $stage "Scripts\DW_Company.pex")
 Copy-Item (Join-Path $root "Scripts\DW_MainController.pex") (Join-Path $stage "Scripts\DW_MainController.pex")
 Copy-Item (Join-Path $root "Scripts\DW_MCM.pex") (Join-Path $stage "Scripts\DW_MCM.pex")
@@ -116,8 +124,12 @@ Copy-Item (Join-Path $root "Scripts\Source\DW_Head.psc") (Join-Path $stage "Scri
 Copy-Item (Join-Path $root "Scripts\Source\DW_Garrison.psc") (Join-Path $stage "Scripts\Source\DW_Garrison.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Scale.psc") (Join-Path $stage "Scripts\Source\DW_Scale.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Wake.psc") (Join-Path $stage "Scripts\Source\DW_Wake.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_Ally.psc") (Join-Path $stage "Scripts\Source\DW_Ally.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_Siege.psc") (Join-Path $stage "Scripts\Source\DW_Siege.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Fate.psc") (Join-Path $stage "Scripts\Source\DW_Fate.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Watch.psc") (Join-Path $stage "Scripts\Source\DW_Watch.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_Muster.psc") (Join-Path $stage "Scripts\Source\DW_Muster.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_Roster.psc") (Join-Path $stage "Scripts\Source\DW_Roster.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Company.psc") (Join-Path $stage "Scripts\Source\DW_Company.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_MainController.psc") (Join-Path $stage "Scripts\Source\DW_MainController.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_MCM.psc") (Join-Path $stage "Scripts\Source\DW_MCM.psc")

@@ -39,34 +39,35 @@ Function RollSwornLooks(Actor who, bool rerollRace)
 	endif
 EndFunction
 
-Function PaintSwornFace(Actor who, bool waitForBody)
-	if !who || IsBeastRace(who.GetRace())
+Function PaintSwornFace(Actor who, bool raiseAfter)
+	if !who
 		return
 	endif
-	if waitForBody
-		int spins = 0
-		while !who.Is3DLoaded() && spins < 25
-			WaitSeconds(0.1)
-			spins += 1
-		endwhile
-		if who.Is3DLoaded()
-			WaitSeconds(0.2)
+	; Beast bodies have no face parts to swap. Still put the model back
+	; when the caller had it up.
+	if IsBeastRace(who.GetRace())
+		if raiseAfter
+			RaiseModel(who)
 		endif
-	endif
-	if !who.Is3DLoaded()
-		Debug.Trace("[DW] head parts skipped, body was not loaded")
 		return
 	endif
-	; The face swap finishes rebuilding the head a moment later. Hair written
-	; before that rebuild is replaced, so the style goes on after it settles,
-	; and nothing writes the head a second time.
-	who.SetScale(1.0)
+	; ChangeHeadPart on a loaded skeleton leaves freed nodes in the bone
+	; tree. RaceMenu walks that tree when a save reloads and crashes.
+	; Write the parts onto the base while the model is down, then enable.
+	if !ModelIsDown(who)
+		Debug.Trace("[DW] head parts skipped, model still loaded.")
+		if raiseAfter
+			RaiseModel(who)
+		endif
+		return
+	endif
 	ApplyModFace(who)
-	WaitSeconds(1.5)
 	ActorBase base = who.GetActorBase()
 	bool woman = base && base.GetSex() == 1
 	ApplyRandomHair(who, woman)
-	who.SetScale(1.0)
+	if raiseAfter
+		RaiseModel(who)
+	endif
 	Debug.Trace("[DW] wore hair " + PartLabel(faceHair))
 EndFunction
 
@@ -82,25 +83,25 @@ Function ApplyModFace(Actor who)
 		if headId != 0
 			HeadPart head = Game.GetFormFromFile(headId, "High Poly Head.esm") as HeadPart
 			if head && head.GetType() == 1
-				WearShown(who, head)
+				WearPart(who, head)
 				Debug.Trace("[DW] high poly head " + headId)
 			endif
 		endif
 		HeadPart brows = RandomBrows(woman, IsOrcRace(body))
 		if brows
-			WearShown(who, brows)
+			WearPart(who, brows)
 		endif
 		if !woman
 			HeadPart beard = RandomBeard()
 			if beard
-				WearShown(who, beard)
+				WearPart(who, beard)
 			endif
 		endif
 	endif
 	if Game.IsPluginInstalled("TheEyesOfBeauty.esp")
 		HeadPart eyes = RandomEyes(body, woman)
 		if eyes
-			WearShown(who, eyes)
+			WearPart(who, eyes)
 			Debug.Trace("[DW] mod eyes " + eyes.GetFormID())
 		endif
 	endif
@@ -317,7 +318,7 @@ Function ApplyRandomHair(Actor who, bool woman)
 	if woman
 		modCount = femaleHairCount
 	endif
-	if modCount > 0 && TryModHair(who, woman, true)
+	if modCount > 0 && TryModHair(who, woman, false)
 		return
 	endif
 	FormList hairs = VanillaHairs(woman)
@@ -328,7 +329,7 @@ Function ApplyRandomHair(Actor who, bool woman)
 			HeadPart hair = hairs.GetAt(Utility.RandomInt(0, n - 1)) as HeadPart
 			if hair && hair.GetType() == 3 && !PartIsSmp(hair)
 				faceHair = hair
-				who.ChangeHeadPart(hair)
+				WearPart(who, hair)
 				Debug.Trace("[DW] vanilla hair " + hair.GetFormID())
 				return
 			endif
@@ -423,6 +424,17 @@ Function ScrubBeastList(int listId)
 	int i = 0
 	while i < refs.GetSize()
 		ScrubBeast(refs.GetAt(i) as Actor)
+		i += 1
+	endwhile
+EndFunction
+
+Function ScrubBeastArray(Actor[] refs)
+	if !refs
+		return
+	endif
+	int i = 0
+	while i < refs.Length
+		ScrubBeast(refs[i])
 		i += 1
 	endwhile
 EndFunction
