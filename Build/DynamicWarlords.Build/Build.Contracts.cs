@@ -168,26 +168,7 @@ static partial class Build
         Console.WriteLine($"Post sandbox {sandbox.EditorID} radius {sandboxLocation.Location.Radius} target {sandboxLocation.Location.Target.GetType().Name}");
 
         var guardFaction = MakeGuardFaction();
-        var watch = sandbox.DeepCopy();
-        Retarget(watch, 0x924);
-        watch.EditorID = "DW_WatchSandbox";
-        watch.Conditions.Clear();
-        watch.OwnerQuest.Clear();
-        if (watch.Data == null || !watch.Data.TryGetValue(0, out var watchData) || watchData is not PackageDataLocation watchLocation)
-        {
-            throw new InvalidOperationException("Watch sandbox has no location input.");
-        }
-        watchLocation.Location.Radius = 256;
-        var rankCheck = new GetFactionRankConditionData();
-        rankCheck.Faction = new FormLinkOrIndex<IFactionGetter>(rankCheck, guardFaction.FormKey);
-        watch.Conditions.Add(new ConditionFloat
-        {
-            CompareOperator = CompareOperator.GreaterThanOrEqualTo,
-            ComparisonValue = 1,
-            Data = rankCheck
-        });
-        mod.Packages.Add(watch);
-        Console.WriteLine($"Watch sandbox {watch.EditorID} radius {watchLocation.Location.Radius}");
+        var guardSandbox = MakeGuardSandbox(guardFaction);
 
         var sword = Link<IWeaponGetter>(skyrim, "DraugrSword");
         var shield = Link<IArmorGetter>(skyrim, "ArmorSteelShield");
@@ -397,7 +378,7 @@ static partial class Build
             return list;
         }
 
-        Npc MakeHired(uint id, string editorId, string name, INpcGetter source, Outfit outfit, bool woman, bool highWatch, LeveledNpc looks, params ContainerEntry[] gear)
+        Npc MakeHired(uint id, string editorId, string name, INpcGetter source, Outfit outfit, bool woman, LeveledNpc looks, params ContainerEntry[] gear)
         {
             var traits = FieldOwner(source, NpcConfiguration.TemplateFlag.Traits);
             var stats = FieldOwner(source, NpcConfiguration.TemplateFlag.Stats);
@@ -430,12 +411,11 @@ static partial class Build
             config.CalcMaxLevel = stats.Configuration.CalcMaxLevel;
             config.DispositionBase = stats.Configuration.DispositionBase;
             config.BleedoutOverride = stats.Configuration.BleedoutOverride;
-            var packages = new ExtendedList<IFormLinkGetter<IPackageGetter>>();
-            if (highWatch)
+            var packages = new ExtendedList<IFormLinkGetter<IPackageGetter>>
             {
-                packages.Add(watch.ToLink());
-            }
-            packages.Add(sandbox.ToLink());
+                guardSandbox.ToLink(),
+                sandbox.ToLink()
+            };
             var npc = new Npc(new FormKey(mod.ModKey, id), SkyrimRelease.SkyrimSE)
             {
                 EditorID = editorId,
@@ -532,16 +512,16 @@ static partial class Build
         var missileWoman = skyrim.Npcs.First(n => n.EditorID == "EncBandit06MissileNordF");
         var warlock = skyrim.Npcs.First(n => n.EditorID == "EncWarlock06TemplateFire");
         var looks = GuardLooks();
-        var hiredArcher = MakeHired(0x90D, "DW_HiredArcher", "Hired Archer", missileMan, archerOutfit, false, true, looks,
+        var hiredArcher = MakeHired(0x90D, "DW_HiredArcher", "Hired Archer", missileMan, archerOutfit, false, looks,
             Gear(bow, 1), Gear(arrows, 40));
-        var hiredWarrior = MakeHired(0x90E, "DW_HiredWarrior", "Hired Warrior", meleeMan, warriorOutfit, false, false, looks,
+        var hiredWarrior = MakeHired(0x90E, "DW_HiredWarrior", "Hired Warrior", meleeMan, warriorOutfit, false, looks,
             Gear(sword, 1), Gear(shield, 1));
-        var hiredMage = MakeHired(0x90F, "DW_HiredMage", "Hired Mage", warlock, mageOutfit, false, true, looks, Gear(dagger, 1));
-        MakeHired(0x921, "DW_HiredWarriorF", "Hired Warrior", meleeWoman, warriorOutfit, true, false, looks,
+        var hiredMage = MakeHired(0x90F, "DW_HiredMage", "Hired Mage", warlock, mageOutfit, false, looks, Gear(dagger, 1));
+        MakeHired(0x921, "DW_HiredWarriorF", "Hired Warrior", meleeWoman, warriorOutfit, true, looks,
             Gear(sword, 1), Gear(shield, 1));
-        MakeHired(0x922, "DW_HiredArcherF", "Hired Archer", missileWoman, archerOutfit, true, true, looks,
+        MakeHired(0x922, "DW_HiredArcherF", "Hired Archer", missileWoman, archerOutfit, true, looks,
             Gear(bow, 1), Gear(arrows, 40));
-        MakeHired(0x923, "DW_HiredMageF", "Hired Mage", warlock, mageOutfit, true, true, looks, Gear(dagger, 1));
+        MakeHired(0x923, "DW_HiredMageF", "Hired Mage", warlock, mageOutfit, true, looks, Gear(dagger, 1));
 
         (string Path, ObjectBounds? Bounds) PlaceableMesh(string editorId)
         {

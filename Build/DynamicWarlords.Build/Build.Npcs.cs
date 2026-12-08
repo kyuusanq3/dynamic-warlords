@@ -129,6 +129,7 @@ static partial class Build
         npc.Configuration.TemplateFlags &= ~NpcConfiguration.TemplateFlag.Traits;
         npc.Factions?.Clear();
         npc.AIData = SwornHomeAi();
+        AttachGuardScript(npc);
         if (npc.Packages == null)
         {
             throw new InvalidOperationException($"{editorId} has no package list.");
@@ -142,6 +143,28 @@ static partial class Build
         }
         mod.Npcs.Add(npc);
         return npc;
+    }
+    // Same actor script as the hired guards. It stands down from anyone the
+    // player is not hostile to. Sworn bases are filled before the controller
+    // quest exists, so the two fallback records are attached later.
+    static void AttachGuardScript(Npc npc)
+    {
+        npc.VirtualMachineAdapter = new VirtualMachineAdapter
+        {
+            Version = 5,
+            ObjectFormat = 2,
+            Scripts = new ExtendedList<ScriptEntry>
+            {
+                new()
+                {
+                    Name = "DW_GuardActor",
+                    Properties = new ExtendedList<ScriptProperty>
+                    {
+                        ObjectProp("Controller", controller.ToLink())
+                    }
+                }
+            }
+        };
     }
     // Unaggressive at the banner, so the sight radius does nothing until a call
     // raises aggression. 2048 is enough to keep a fight once that happens.

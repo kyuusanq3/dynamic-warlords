@@ -14,7 +14,6 @@ int randomNameId = -1
 int nameId = -1
 int appearanceId = -1
 int noneId = -1
-int swornMarkersId = -1
 int postMarkersId = -1
 int swornEssentialId = -1
 int[] listIds
@@ -57,7 +56,6 @@ Event OnPageReset(string page)
 	nameId = -1
 	appearanceId = -1
 	noneId = -1
-	swornMarkersId = -1
 	postMarkersId = -1
 	swornEssentialId = -1
 	listCount = 0
@@ -119,14 +117,11 @@ Function DrawSworn()
 	; TOP_TO_BOTTOM steps by 2, so position 0 fills the left column
 	; and position 1 fills the right.
 	SetCursorPosition(0)
-	bool markers = false
 	bool essential = false
 	if Controller
-		markers = Controller.SwornMarkers
 		essential = Controller.SwornEssential
 	endif
 	AddHeaderOption("Settings")
-	swornMarkersId = AddToggleOption("Quest markers", markers)
 	swornEssentialId = AddToggleOption("Essential (can't die)", essential)
 	AddHeaderOption("Warlords (" + n + ")")
 	if shown < 1
@@ -224,11 +219,6 @@ Event OnOptionSelect(int option)
 		SetToggleOptionValue(option, Controller.FemalesOnly)
 		return
 	endif
-	if option == swornMarkersId && Controller
-		Controller.SetSwornMarkers(!Controller.SwornMarkers)
-		SetToggleOptionValue(option, Controller.SwornMarkers)
-		return
-	endif
 	if option == postMarkersId && Controller
 		Controller.SetPostMarkers(!Controller.PostMarkers)
 		SetToggleOptionValue(option, Controller.PostMarkers)
@@ -292,8 +282,6 @@ EndEvent
 Event OnOptionHighlight(int option)
 	if option == femalesOnlyId
 		SetInfoText("On: the boss is a woman of a non-beast race. Her fighters are always a mix of gender and race. Off: the boss is mixed too. Applies to the next warlord.")
-	elseif option == swornMarkersId
-		SetInfoText("On: sworn warlords you summon during the hunt show a compass marker. Off (default): no marker on sworn warlords.")
 	elseif option == postMarkersId
 		SetInfoText("On: hiring posts you have placed show a compass marker. Off (default): no marker on hiring posts.")
 	elseif option == swornEssentialId

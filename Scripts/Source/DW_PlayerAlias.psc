@@ -39,3 +39,19 @@ Event OnLocationChange(Location akOldLoc, Location akNewLoc)
 		controller.OnPlayerLocationChange(akOldLoc, akNewLoc)
 	endif
 EndEvent
+
+Event OnCombatStateChanged(Actor akTarget, int aeCombatState)
+	DW_MainController controller = GetOwningQuest() as DW_MainController
+	if !controller
+		return
+	endif
+	controller.RefreshFriendFactions()
+	if aeCombatState == 0
+		controller.SheathIdleGuards()
+		return
+	endif
+	if !akTarget
+		return
+	endif
+	controller.MarkPlayerEnemy(akTarget)
+EndEvent

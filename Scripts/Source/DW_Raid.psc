@@ -49,71 +49,6 @@ bool Function Show()
 	return true
 EndFunction
 
-bool Function MarkSummoned(Actor who)
-	if !who
-		return false
-	endif
-	if !IsRunning()
-		if !Start()
-			Reset()
-			if !Start()
-				return false
-			endif
-		endif
-	endif
-	if !GetAlias(1) && !RestartForMuster()
-		return false
-	endif
-	int empty = -1
-	int i = 1
-	while i <= 8
-		ReferenceAlias slot = GetAlias(i) as ReferenceAlias
-		if slot
-			Actor filled = slot.GetActorReference()
-			if filled == who
-				return false
-			endif
-			if !filled && empty < 0
-				empty = i
-			endif
-		endif
-		i += 1
-	endwhile
-	if empty < 0
-		return false
-	endif
-	ReferenceAlias dest = GetAlias(empty) as ReferenceAlias
-	if !dest
-		return false
-	endif
-	dest.ForceRefTo(who)
-	SetObjectiveCompleted(20, false)
-	if Controller && Controller.SwornMarkers
-		SetObjectiveDisplayed(20, true, false)
-	endif
-	return true
-EndFunction
-
-Function RefreshSwornMarkers(bool on)
-	if !IsRunning()
-		return
-	endif
-	if on
-		int i = 1
-		while i <= 8
-			ReferenceAlias slot = GetAlias(i) as ReferenceAlias
-			if slot && slot.GetActorReference()
-				SetObjectiveCompleted(20, false)
-				SetObjectiveDisplayed(20, true, false)
-				return
-			endif
-			i += 1
-		endwhile
-	else
-		SetObjectiveDisplayed(20, false, false)
-	endif
-EndFunction
-
 Function ClearSummoned()
 	int i = 1
 	while i <= 8
@@ -127,40 +62,6 @@ Function ClearSummoned()
 		SetObjectiveDisplayed(20, false, false)
 		SetObjectiveCompleted(20, false)
 	endif
-EndFunction
-
-bool Function RestartForMuster()
-	Actor boss = None
-	if RaiderAlias
-		boss = RaiderAlias.GetActorReference()
-	endif
-	bool showed = IsObjectiveDisplayed(10)
-	Reset()
-	if !Start()
-		return false
-	endif
-	if boss && RaiderAlias
-		RaiderAlias.ForceRefTo(boss)
-	endif
-	if showed
-		SetObjectiveCompleted(10, false)
-		SetObjectiveDisplayed(10, true, false)
-	endif
-	return GetAlias(1) != None
-EndFunction
-
-Function RetargetSummon(Actor from, Actor to)
-	if !from || !to
-		return
-	endif
-	int i = 1
-	while i <= 8
-		ReferenceAlias slot = GetAlias(i) as ReferenceAlias
-		if slot && slot.GetActorReference() == from
-			slot.ForceRefTo(to)
-		endif
-		i += 1
-	endwhile
 EndFunction
 
 Function Finish()

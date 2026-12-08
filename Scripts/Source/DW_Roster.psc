@@ -264,20 +264,12 @@ Actor Function EnsureUniqueSworn(Actor who)
 	endif
 	CalmSworn(copy)
 	if marching
-		Main.JoinMuster(copy, WarlordEventActive())
+		Main.JoinMuster(copy)
 	endif
 	Armor ring = Main.DominionRing()
 	if ring
 		copy.AddItem(ring, 1, true)
 		copy.EquipItem(ring, false, true)
-	endif
-	DW_Hunt hunt = Main.HuntQuest()
-	if hunt
-		hunt.RetargetSummon(who, copy)
-	endif
-	DW_Raid raid = Main.RaidQuest()
-	if raid
-		raid.RetargetSummon(who, copy)
 	endif
 	Main.DropMusterSpell(who)
 	Main.DropModel(who)

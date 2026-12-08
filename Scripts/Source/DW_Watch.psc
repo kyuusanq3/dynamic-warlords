@@ -8,9 +8,10 @@ Scriptname DW_Watch extends DW_Fate
 
     Servitude gives her a Ring of Dominion and sends a copy of her to the
     banner. She is not a follower. Call to Arms summons ring wearers who are
-    not followers. Near the fort, or while the hunt or a raid is up, they
-    fight. Away from both, they follow for a short while and then return to
-    the banner.
+    not followers and they follow the player. A foe in the same cell and in
+    reach is the moment they enter combat. The compass marks the enemy, not
+    the sworn. With no boss they return to the banner after a short while.
+    While a boss stands they stay until that boss is gone.
 
     The garrison is five in the keep and ten on the walls, gates, and
     courtyard. A later rank or a larger party adds a few more outside.
@@ -31,7 +32,8 @@ Scriptname DW_Watch extends DW_Fate
     Only one enemy warlord is ever enabled. After she falls, the respawn
     timer runs out on its own and the next garrison appears wherever the
     player is standing. A new name will not match a warlord who is still
-    around. Call to Arms is a shout-slot power, once per boss.
+    around. Call to Arms is a shout-slot power. While a boss stands, the horn
+    stays silent until she falls.
 
     CombatScale (MCM, 1.0 is normal) multiplies the health and damage of
     spawned fighters and the enemy warlord. Skyrim's difficulty still changes

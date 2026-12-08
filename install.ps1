@@ -34,9 +34,10 @@ Copy-Item (Join-Path $root "Scripts\DW_Hunt.pex") (Join-Path $dest "Scripts\DW_H
 Copy-Item (Join-Path $root "Scripts\DW_Raid.pex") (Join-Path $dest "Scripts\DW_Raid.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_BossActor.pex") (Join-Path $dest "Scripts\DW_BossActor.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_GuardActor.pex") (Join-Path $dest "Scripts\DW_GuardActor.pex") -Force
-Copy-Item (Join-Path $root "Scripts\DW_FateAlliance.pex") (Join-Path $dest "Scripts\DW_FateAlliance.pex") -Force
-Copy-Item (Join-Path $root "Scripts\DW_FateServitude.pex") (Join-Path $dest "Scripts\DW_FateServitude.pex") -Force
-Copy-Item (Join-Path $root "Scripts\DW_FateSlay.pex") (Join-Path $dest "Scripts\DW_FateSlay.pex") -Force
+Copy-Item (Join-Path $root "Scripts\DW_FateChoice.pex") (Join-Path $dest "Scripts\DW_FateChoice.pex") -Force
+Remove-Item (Join-Path $dest "Scripts\DW_FateAlliance.pex") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $dest "Scripts\DW_FateServitude.pex") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $dest "Scripts\DW_FateSlay.pex") -ErrorAction SilentlyContinue
 Copy-Item (Join-Path $root "Scripts\DW_Banner.pex") (Join-Path $dest "Scripts\DW_Banner.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_Token.pex") (Join-Path $dest "Scripts\DW_Token.pex") -Force
 Copy-Item (Join-Path $root "Scripts\DW_CallEffect.pex") (Join-Path $dest "Scripts\DW_CallEffect.pex") -Force
@@ -106,9 +107,7 @@ Copy-Item (Join-Path $root "Scripts\DW_Hunt.pex") (Join-Path $stage "Scripts\DW_
 Copy-Item (Join-Path $root "Scripts\DW_Raid.pex") (Join-Path $stage "Scripts\DW_Raid.pex")
 Copy-Item (Join-Path $root "Scripts\DW_BossActor.pex") (Join-Path $stage "Scripts\DW_BossActor.pex")
 Copy-Item (Join-Path $root "Scripts\DW_GuardActor.pex") (Join-Path $stage "Scripts\DW_GuardActor.pex")
-Copy-Item (Join-Path $root "Scripts\DW_FateAlliance.pex") (Join-Path $stage "Scripts\DW_FateAlliance.pex")
-Copy-Item (Join-Path $root "Scripts\DW_FateServitude.pex") (Join-Path $stage "Scripts\DW_FateServitude.pex")
-Copy-Item (Join-Path $root "Scripts\DW_FateSlay.pex") (Join-Path $stage "Scripts\DW_FateSlay.pex")
+Copy-Item (Join-Path $root "Scripts\DW_FateChoice.pex") (Join-Path $stage "Scripts\DW_FateChoice.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Banner.pex") (Join-Path $stage "Scripts\DW_Banner.pex")
 Copy-Item (Join-Path $root "Scripts\DW_Token.pex") (Join-Path $stage "Scripts\DW_Token.pex")
 Copy-Item (Join-Path $root "Scripts\DW_CallEffect.pex") (Join-Path $stage "Scripts\DW_CallEffect.pex")
@@ -138,9 +137,7 @@ Copy-Item (Join-Path $root "Scripts\Source\DW_Hunt.psc") (Join-Path $stage "Scri
 Copy-Item (Join-Path $root "Scripts\Source\DW_Raid.psc") (Join-Path $stage "Scripts\Source\DW_Raid.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_BossActor.psc") (Join-Path $stage "Scripts\Source\DW_BossActor.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_GuardActor.psc") (Join-Path $stage "Scripts\Source\DW_GuardActor.psc")
-Copy-Item (Join-Path $root "Scripts\Source\DW_FateAlliance.psc") (Join-Path $stage "Scripts\Source\DW_FateAlliance.psc")
-Copy-Item (Join-Path $root "Scripts\Source\DW_FateServitude.psc") (Join-Path $stage "Scripts\Source\DW_FateServitude.psc")
-Copy-Item (Join-Path $root "Scripts\Source\DW_FateSlay.psc") (Join-Path $stage "Scripts\Source\DW_FateSlay.psc")
+Copy-Item (Join-Path $root "Scripts\Source\DW_FateChoice.psc") (Join-Path $stage "Scripts\Source\DW_FateChoice.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Banner.psc") (Join-Path $stage "Scripts\Source\DW_Banner.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_Token.psc") (Join-Path $stage "Scripts\Source\DW_Token.psc")
 Copy-Item (Join-Path $root "Scripts\Source\DW_CallEffect.psc") (Join-Path $stage "Scripts\Source\DW_CallEffect.psc")

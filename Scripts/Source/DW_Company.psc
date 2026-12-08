@@ -1,15 +1,9 @@
 Scriptname DW_Company extends DW_Roster
 {Banner, swearing a boss, and Call to Arms. Lives on the controller quest.}
 
-; A cast in progress. Stays set until the horn idle has finished and the spell
-; can come off the voice slot. Cleared on the company update, so a reload
-; re-registers that update from RecoverCall.
+; Set while the blow-horn idle still owns the voice slot. The update takes the
+; spell off. A reload spends the call instead of placing anyone again.
 bool callStepping
-bool callHolding
-bool callFighting
-int callIndex
-int callSent
-float callHornTime
 
 Function ToggleBanner()
 	Actor player = Game.GetPlayer()
@@ -341,25 +335,71 @@ Function CallToArms()
 	SoundHorn()
 	Main.TryBeginHunt()
 	Main.TryBeginRaid()
-	callFighting = WarlordEventActive()
-	Main.SetEscorting(!callFighting)
-	if Main.GetEscorting()
-		Main.SetEscortPolls(120)
-	else
-		Main.SetEscortPolls(0)
+	Actor player = Game.GetPlayer()
+	int eligible = CountCall(bearers, active)
+	if !player || eligible < 1
+		Message quiet = Main.NoOneMessage()
+		if quiet
+			quiet.Show()
+		endif
+		return
 	endif
+	ClearCalledMarks()
 	ClearStuckTrack()
-	callIndex = 0
-	callSent = 0
-	callHolding = false
+	if MusterEnemy()
+		Main.SetEscortPolls(0)
+	else
+		Main.SetEscortPolls(120)
+	endif
+	int sent = 0
+	int i = 0
+	int n = bearers.GetSize()
+	while i < n && sent < 20
+		Actor who = bearers.GetAt(i) as Actor
+		if who && Main.CanMuster(who) && active.Find(who) < 0
+			Main.MoveNear(who, player, sent)
+			active.AddForm(who)
+			RememberBearer(who)
+			Main.JoinMuster(who)
+			who.EvaluatePackage()
+			sent += 1
+		endif
+		i += 1
+	endwhile
+	Debug.Notification("Your sworn warlords answer.")
+	Debug.Trace("[DW] call to arms, " + sent)
 	callStepping = true
-	callHornTime = Utility.GetCurrentRealTime()
-	RegisterForSingleUpdate(0.1)
+	RegisterForSingleUpdate(4.0)
+EndFunction
+
+int Function CountCall(FormList bearers, FormList active)
+	int eligible = 0
+	int i = 0
+	int n = bearers.GetSize()
+	while i < n && eligible < 20
+		Actor who = bearers.GetAt(i) as Actor
+		if who && Main.CanMuster(who) && active.Find(who) < 0
+			eligible += 1
+		endif
+		i += 1
+	endwhile
+	return eligible
+EndFunction
+
+Function ClearCalledMarks()
+	DW_Hunt hunt = Main.HuntQuest()
+	if hunt
+		hunt.ClearSummoned()
+	endif
+	DW_Raid raid = Main.RaidQuest()
+	if raid
+		raid.ClearSummoned()
+	endif
 EndFunction
 
 ; Voice cast still owns the player's behavior graph when the effect starts.
 ; Drop that clip, then start the blast and the blow-horn idle with no wait
-; between them. The sworn bodies are summoned later, on this script's update.
+; between them. The bodies are placed by the caller before this returns.
 Function SoundHorn()
 	Actor player = Game.GetPlayer()
 	if !player
@@ -369,126 +409,29 @@ Function SoundHorn()
 	Main.BlowHorn(player)
 EndFunction
 
-; RegisterForSingleUpdate does not survive a load. If a cast was mid-summon,
-; start the company update again. The index and the horn time are saved.
+; RegisterForSingleUpdate does not survive a load. The bodies are already
+; placed, so a reload only takes the spell off the voice slot.
 Function RecoverCall()
 	if !callStepping
 		return
 	endif
-	RegisterForSingleUpdate(0.5)
+	FinishHorn()
 EndFunction
 
 Event OnUpdate()
 	if !callStepping
 		return
 	endif
-	if callHolding
-		SpendCall(callFighting)
-		callHolding = false
-		callStepping = false
-		return
-	endif
-	StepCall()
+	FinishHorn()
 EndEvent
 
-Function StepCall()
-	FormList bearers = Main.BannerBearers()
-	FormList active = Main.ActiveMuster()
-	Actor player = Game.GetPlayer()
-	if !bearers || !active || !player
-		FinishCall()
-		return
-	endif
-	int n = bearers.GetSize()
-	while callIndex < n && callSent < 20
-		Actor who = bearers.GetAt(callIndex) as Actor
-		callIndex += 1
-		if who && Main.CanMuster(who) && active.Find(who) < 0
-			SummonOne(who, player, active)
-			if callIndex < n && callSent < 20
-				RegisterForSingleUpdate(0.1)
-			else
-				FinishCall()
-			endif
-			return
-		endif
-	endwhile
-	FinishCall()
-EndFunction
-
-Function SummonOne(Actor who, Actor player, FormList active)
-	Main.MoveNear(who, player, callSent)
-	int spins = 0
-	while who && !who.Is3DLoaded() && spins < 6
-		Utility.Wait(0.25)
-		spins += 1
-	endwhile
-	if !who || !who.Is3DLoaded()
-		Debug.Trace("[DW] call skipped, body not loaded")
-		return
-	endif
-	Utility.Wait(0.3)
-	Debug.SendAnimationEvent(who, "IdleForceDefaultState")
-	Main.SettleNear(who, player)
-	if !who.Is3DLoaded()
-		Debug.Trace("[DW] call skipped, body lost after settle")
-		return
-	endif
-	active.AddForm(who)
-	RememberBearer(who)
-	Main.JoinMuster(who, callFighting)
-	who.EvaluatePackage()
-	AnnounceCalled(who)
-	if callFighting
-		PursueBoss(who)
-	endif
-	callSent += 1
-	if callSent == 1
-		string name = who.GetDisplayName()
-		if name == ""
-			name = "Your sworn warlord"
-		endif
-		if callFighting
-			Debug.Notification(name + " answers the call.")
-		else
-			Debug.Notification(name + " walks with you.")
-		endif
-	endif
-EndFunction
-
-Function FinishCall()
-	if callSent < 1
-		Main.SetEscorting(false)
-		Main.SetEscortPolls(0)
-		Message quiet = Main.NoOneMessage()
-		if quiet
-			quiet.Show()
-		endif
-		callHolding = false
-		callStepping = false
-		return
-	endif
-	if callSent > 1
-		if callFighting
-			Debug.Notification("Your sworn warlords answer. Follow the markers.")
-		else
-			Debug.Notification("Your sworn warlords walk with you.")
-		endif
-	endif
-	if callFighting
-		Debug.Trace("[DW] call to arms, fight")
-	else
-		Debug.Trace("[DW] call to arms, escort")
-	endif
-	; UnequipSpell while the blow-horn idle is playing snaps the player back
-	; to the default idle. Hold the voice spell until that motion is done.
-	float elapsed = Utility.GetCurrentRealTime() - callHornTime
-	if elapsed < 4.0
-		callHolding = true
-		RegisterForSingleUpdate(4.0 - elapsed)
-		return
-	endif
-	SpendCall(callFighting)
-	callHolding = false
+; UnequipSpell while the blow-horn idle is playing snaps the player back to
+; the default idle. This runs after that motion, or immediately on load.
+Function FinishHorn()
 	callStepping = false
+	bool hold = false
+	if MusterEnemy()
+		hold = true
+	endif
+	SpendCall(hold)
 EndFunction

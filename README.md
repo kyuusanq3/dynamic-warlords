@@ -70,6 +70,10 @@ dynamic-warlords/
   build.ps1 / compile.ps1 / install.ps1
 ```
 
+## Contributing
+
+Before you fix a bug or add a feature, read [AGENTS.md](AGENTS.md). In short: find the root cause, take the simpler route, keep failure points few, and change the design instead of adding band-aids.
+
 ## Known Phase-1 limits
 
 - Spawns anchor near the **player** (no hand-placed XMarkers yet).

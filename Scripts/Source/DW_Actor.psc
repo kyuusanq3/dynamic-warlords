@@ -239,7 +239,7 @@ Function WriteRandomHeadPart(Actor who, ActorBase base, int[] ids, int expectedT
 	endwhile
 EndFunction
 
-Function JoinMuster(Actor who, bool fighting)
+Function JoinMuster(Actor who)
 	if !who
 		return
 	endif
@@ -251,15 +251,11 @@ Function JoinMuster(Actor who, bool fighting)
 	if ability && !who.HasSpell(ability)
 		who.AddSpell(ability, false)
 	endif
+	; Unaggressive, so the follow package walks them. StartCombat is what
+	; draws a weapon, and only once a foe is already in reach.
 	who.SetActorValue("Confidence", 4)
-	if fighting
-		; Aggressive, not very aggressive. See PursueBoss.
-		who.SetActorValue("Aggression", 1)
-		who.SetActorValue("Assistance", 2)
-	else
-		who.SetActorValue("Aggression", 0)
-		who.SetActorValue("Assistance", 1)
-	endif
+	who.SetActorValue("Aggression", 0)
+	who.SetActorValue("Assistance", 0)
 EndFunction
 
 bool Function CanMuster(Actor who)
@@ -281,21 +277,6 @@ bool Function CanMuster(Actor who)
 		return true
 	endif
 	return false
-EndFunction
-
-Function PullEscortToPlayer(FormList active)
-	if !active
-		return
-	endif
-	int i = 0
-	int n = active.GetSize()
-	while i < n
-		Actor who = active.GetAt(i) as Actor
-		if who && !who.IsDead() && !who.IsDisabled()
-			PullToPlayer(who, i)
-		endif
-		i += 1
-	endwhile
 EndFunction
 
 Function PullToPlayer(Actor who, int slot, bool force = false)
@@ -333,11 +314,6 @@ bool Function BringToBoss(Actor who, Actor enemy)
 		return false
 	endif
 	MoveNear(who, player, MusterSlot(who))
-	SettleNear(who, player)
-	who.StartCombat(enemy)
-	if !enemy.IsInCombat()
-		enemy.StartCombat(who)
-	endif
 	Debug.Trace("[DW] muster followed the player inside to " + enemy.GetDisplayName())
 	return true
 EndFunction
@@ -362,31 +338,6 @@ Function DropMusterSpell(Actor who)
 	Spell ability = MusterAbility()
 	if ability && who.HasSpell(ability)
 		who.RemoveSpell(ability)
-	endif
-EndFunction
-
-bool Function AnnounceSummon(Actor who)
-	DW_Hunt hunt = HuntQuest()
-	if !hunt || !who
-		return false
-	endif
-	if !hunt.MarkSummoned(who)
-		return false
-	endif
-	PlaySummonEffect(who)
-	return true
-EndFunction
-
-Function PlaySummonEffect(Actor who)
-	if !who
-		return
-	endif
-	; The conjuration portal is a placement effect that loads Magic\IdleOnLoad.hkx.
-	; Doing that during the voice cast corrupts the behavior graph. The shader
-	; is only a tint, so it can play while the power's own cast animation runs.
-	EffectShader glow = SummonGlow()
-	if glow
-		glow.Play(who, 8.0)
 	endif
 EndFunction
 

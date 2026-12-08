@@ -18,6 +18,7 @@ Actor Property YardChairF Auto
 Actor Property HallBenchF Auto
 Actor Property BossRefF Auto
 bool Property FemalesOnly = true Auto
+; Legacy. Old saves stored the sworn-marker toggle. Nothing reads it now.
 bool Property SwornMarkers = false Auto
 bool Property PostMarkers = false Auto
 bool Property SwornEssential = false Auto
@@ -73,7 +74,9 @@ int Property cachedParty Auto Hidden
 bool Property callGranted Auto Hidden
 bool Property callSpent Auto Hidden
 bool Property callOnVoice Auto Hidden
+; Legacy. The call no longer chooses an escort mode. Kept so old saves load.
 bool Property escorting Auto Hidden
+; Polls left on a call that has no boss. A boss zeroes this and they stay out.
 int Property escortPolls Auto Hidden
 bool Property bannerStarted Auto Hidden
 bool Property bannerCarried Auto Hidden
@@ -120,14 +123,6 @@ EndFunction
 
 Function SetCallOnVoice(bool value)
 	callOnVoice = value
-EndFunction
-
-bool Function GetEscorting()
-	return escorting
-EndFunction
-
-Function SetEscorting(bool value)
-	escorting = value
 EndFunction
 
 int Function GetEscortPolls()
@@ -555,13 +550,6 @@ Function CallToArms()
 	endif
 EndFunction
 
-bool Function WarlordEventActive()
-	if Company
-		return Company.WarlordEventActive()
-	endif
-	return false
-EndFunction
-
 ObjectReference Function MusterRally()
 	if Company
 		return Company.MusterRally()
@@ -603,18 +591,6 @@ EndFunction
 Function AdvanceMuster()
 	if Company
 		Company.AdvanceMuster()
-	endif
-EndFunction
-
-Function PromoteEscort()
-	if Company
-		Company.PromoteEscort()
-	endif
-EndFunction
-
-Function TickEscort(FormList active)
-	if Company
-		Company.TickEscort(active)
 	endif
 EndFunction
 
@@ -711,18 +687,6 @@ Function SetSwornEssential(bool on)
 		endif
 		i += 1
 	endwhile
-EndFunction
-
-Function SetSwornMarkers(bool on)
-	SwornMarkers = on
-	DW_Hunt hunt = HuntQuest()
-	if hunt
-		hunt.RefreshSwornMarkers(on)
-	endif
-	DW_Raid raid = RaidQuest()
-	if raid
-		raid.RefreshSwornMarkers(on)
-	endif
 EndFunction
 
 Function SetPostMarkers(bool on)

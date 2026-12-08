@@ -37,6 +37,8 @@ Function OnGameReload()
 	ScrubBeastRaces()
 	RunPendingFate()
 	RecoverOccupation()
+	RefreshFriendFactions()
+	SheathIdleGuards()
 	GetCombatScale()
 	NoteDifficulty()
 	Debug.Trace("[DW] OnGameReload.")
@@ -49,11 +51,11 @@ Function OnGameReload()
 EndFunction
 
 Function OnPlayerLocationChange(Location akOldLoc, Location akNewLoc)
+	RefreshFriendFactions()
 	StartPoll()
 	SettleBanner()
 	Note("moved to " + LocName(akNewLoc) + ". " + StatusText())
 	Tick()
-	PromoteEscort()
 EndFunction
 
 Function StartPoll()

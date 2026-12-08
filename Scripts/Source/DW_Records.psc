@@ -350,6 +350,10 @@ Faction Function GuardFaction()
 	return Game.GetFormFromFile(0x00000920, "DynamicWarlords.esp") as Faction
 EndFunction
 
+FormList Function FriendFactions()
+	return Game.GetFormFromFile(0x00000962, "DynamicWarlords.esp") as FormList
+EndFunction
+
 ActorBase Function GuardBase(int role, bool woman)
 	; 0 warrior, 1 archer, 2 mage. Sex comes from DW_GuardLooks, so woman is unused.
 	int id = 0x0000090E

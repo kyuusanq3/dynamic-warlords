@@ -74,64 +74,6 @@ Function RestoreCall()
 	Debug.Notification("Call to Arms is ready.")
 EndFunction
 
-bool Function WarlordEventActive()
-	Actor enemy = MusterEnemy()
-	if !enemy
-		return false
-	endif
-	if Main.GetHuntShown() || Main.GetRaidShown()
-		return true
-	endif
-	Actor player = Game.GetPlayer()
-	if !player
-		return false
-	endif
-	if Main.IsFortLocation(player.GetCurrentLocation())
-		return true
-	endif
-	float dist = player.GetDistance(enemy)
-	if dist > 100.0 && dist < 6000.0
-		return true
-	endif
-	; The boss can still be outside that range while the warband is already
-	; on the player. Escort mode would leave the sworn warlords unaggressive.
-	if player.IsInCombat()
-		return true
-	endif
-	if HostileNear(player)
-		return true
-	endif
-	return false
-EndFunction
-
-bool Function HostileNear(Actor player)
-	if !player
-		return false
-	endif
-	Cell here = player.GetParentCell()
-	if !here
-		return false
-	endif
-	int refKind = 62
-	int n = here.GetNumRefs(62)
-	if n <= 0
-		refKind = 43
-		n = here.GetNumRefs(43)
-	endif
-	int i = 0
-	while i < n
-		Actor a = here.GetNthRef(i, refKind) as Actor
-		if a && a != player && Main.IsEnemy(a, player) && !Main.IsSwornActor(a)
-			float dist = player.GetDistance(a)
-			if dist > 0.0 && dist < 3000.0
-				return true
-			endif
-		endif
-		i += 1
-	endwhile
-	return false
-EndFunction
-
 ObjectReference Function MusterRally()
 	if Main.GetOccupied() && !Main.GetAlliance() && Main.GetLiveBoss() && !Main.GetLiveBoss().IsDead() && !Main.GetLiveBoss().IsDisabled()
 		return Main.RallyMarker()
@@ -153,29 +95,7 @@ Actor Function MusterEnemy()
 	return None
 EndFunction
 
-Function AnnounceCalled(Actor who)
-	if !who
-		return
-	endif
-	bool marked = false
-	if Main.GetAlliance() && MusterEnemy()
-		DW_Raid raid = Main.RaidQuest()
-		if raid
-			marked = raid.MarkSummoned(who)
-		endif
-	else
-		DW_Hunt hunt = Main.HuntQuest()
-		if hunt
-			marked = hunt.MarkSummoned(who)
-		endif
-	endif
-	if marked
-		Main.PlaySummonEffect(who)
-	endif
-EndFunction
-
 int Function ReleaseMuster()
-	Main.SetEscorting(false)
 	Main.SetEscortPolls(0)
 	ClearStuckTrack()
 	DW_Hunt hunt = Main.HuntQuest()
@@ -407,20 +327,27 @@ EndFunction
 Function AdvanceMuster()
 	FormList active = Main.ActiveMuster()
 	if !active || active.GetSize() < 1
-		Main.SetEscorting(false)
 		Main.SetEscortPolls(0)
 		if Main.GetCallSpent() && MusterEnemy() && !Main.GetDowning() && !Main.GetFateOpen()
 			RestoreCall()
 		endif
 		return
 	endif
-	PromoteEscort()
-	if Main.GetEscorting()
-		TickEscort(active)
-		return
-	endif
-	if !MusterEnemy()
-		; Boss is gone but the muster list still has people — send them home.
+	Actor boss = MusterEnemy()
+	if boss
+		; A boss owns this outing. The countdown is only for a call with no boss.
+		Main.SetEscortPolls(0)
+	elseif Main.GetEscortPolls() > 0
+		Main.SetEscortPolls(Main.GetEscortPolls() - 1)
+		if Main.GetEscortPolls() <= 0 || !Main.GetPlantedBanner() || Main.GetBannerCarried()
+			Debug.Notification("Your sworn warlords return to the banner.")
+			Debug.Trace("[DW] muster ended, no boss")
+			ReleaseMuster()
+			RestoreCall()
+			return
+		endif
+	else
+		; The boss they were called for is gone.
 		ReleaseMuster()
 		return
 	endif
@@ -436,12 +363,8 @@ Function AdvanceMuster()
 			if ring && token && who.GetParentCell() && !who.WornHasKeyword(token)
 				who.EquipItem(ring, false, true)
 			endif
-			AnnounceCalled(who)
 			if NeedsRescue(who, i)
 				Main.PullToPlayer(who, i, true)
-			endif
-			if who.GetParentCell()
-				PursueBoss(who)
 			endif
 		endif
 		i += 1
@@ -451,131 +374,33 @@ Function AdvanceMuster()
 	endif
 EndFunction
 
-Function PromoteEscort()
-	if !Main.GetEscorting() || !WarlordEventActive()
-		return
-	endif
-	FormList active = Main.ActiveMuster()
-	Main.SetEscorting(false)
-	Main.SetEscortPolls(0)
-	Debug.Notification("Your sworn warlords join the fight.")
-	Debug.Trace("[DW] escort joined the warlord fight")
-	Main.PullEscortToPlayer(active)
-	if !active
-		return
-	endif
-	int i = 0
-	int n = active.GetSize()
-	while i < n
-		Actor who = active.GetAt(i) as Actor
-		if who && !who.IsDead() && !who.IsDisabled() && who.GetParentCell()
-			Main.JoinMuster(who, true)
-			PursueBoss(who)
-		endif
-		i += 1
-	endwhile
-EndFunction
-
-Function TickEscort(FormList active)
-	if !active
-		return
-	endif
-	Main.SetEscortPolls(Main.GetEscortPolls() - 1)
-	if Main.GetEscortPolls() <= 0 || !Main.GetPlantedBanner() || Main.GetBannerCarried()
-		Debug.Notification("Your sworn warlords return to the banner.")
-		Debug.Trace("[DW] escort ended")
-		ReleaseMuster()
-		RestoreCall()
-		return
-	endif
-	int alive = 0
-	int i = 0
-	int n = active.GetSize()
-	while i < n
-		Actor who = active.GetAt(i) as Actor
-		if who && !who.IsDead() && !who.IsDisabled()
-			alive += 1
-			Armor ring = Main.DominionRing()
-			Keyword token = Main.CallToken()
-			if ring && token && who.GetParentCell() && !who.WornHasKeyword(token)
-				who.EquipItem(ring, false, true)
-			endif
-			Faction muster = Main.MusterFaction()
-			if muster && !who.IsInFaction(muster)
-				who.AddToFaction(muster)
-			endif
-			who.SetActorValue("Aggression", 0)
-			who.SetActorValue("Confidence", 4)
-			who.SetActorValue("Assistance", 1)
-			if NeedsRescue(who, i)
-				Main.PullToPlayer(who, i, true)
-			else
-				Main.PullToPlayer(who, i)
-			endif
-		endif
-		i += 1
-	endwhile
-	if alive < 1
-		Debug.Trace("[DW] escort ended, none left")
-		ReleaseMuster()
-		RestoreCall()
-	endif
-EndFunction
-
 Function PursueBoss(Actor who)
 	; Downing stays set through the yield wait. A bleeding raider is still
-	; MusterEnemy until the raid is dismissed, and this effect was walking
-	; the sworn warlords back to the fort after they had been sent home.
-	if Main.GetEscorting() || Main.GetDowning() || Main.GetFateOpen() || !who || who.IsDead() || who.IsDisabled() || !who.GetParentCell()
+	; MusterEnemy until the raid is dismissed, and moving them here was
+	; walking the sworn warlords back to the fort after they had been sent home.
+	if Main.GetDowning() || Main.GetFateOpen() || !who || who.IsDead() || who.IsDisabled() || !who.GetParentCell()
 		return
 	endif
 	Actor enemy = MusterEnemy()
-	if !enemy || enemy.IsBleedingOut()
+	if enemy && !enemy.IsBleedingOut()
+		; The hall is a different cell. Once the player is in there, put the
+		; sworn warlord on the player's side. Combat waits until someone is in reach.
+		Main.BringToBoss(who, enemy)
+	endif
+	if who.IsInCombat()
 		return
-	endif
-	; Aggressive, not very aggressive. Enemy factions cover bandits and raiders.
-	; Very aggressive would hunt neutral townsfolk once the sight radius is on.
-	who.SetActorValue("Aggression", 1)
-	who.SetActorValue("Confidence", 4)
-	who.SetActorValue("Assistance", 2)
-	; The hall is a different cell. Pathing does not cross that door, and moving
-	; them onto the boss while the interior is unloaded does not stick. Once the
-	; player is in the boss's cell, bring the sworn warlord to the player's side.
-	if Main.BringToBoss(who, enemy)
-		return
-	endif
-	Actor player = Game.GetPlayer()
-	Actor current = who.GetCombatTarget()
-	if SameCellFoe(who, current) && current != enemy
-		; Already on a real foe. Still draw if the follow package left them sheathed.
-		Engage(who, current)
-		return
-	endif
-	if who.IsInCombat() && current && !SameCellFoe(who, current)
-		who.StopCombat()
-	endif
-	; Prefer whoever the player is already fighting, then the nearest hostile
-	; in this cell, and only then path toward the warlord.
-	if player
-		Actor playerTarget = player.GetCombatTarget()
-		if SameCellFoe(who, playerTarget) && playerTarget != enemy && !Main.IsSwornActor(playerTarget)
-			Engage(who, playerTarget)
-			return
-		endif
 	endif
 	Actor foe = NearbyFoe(who, enemy)
 	if foe
 		Engage(who, foe)
-		return
 	endif
-	; PathToReference blocks until arrival. A warlord who could not reach the
-	; boss held the poll forever, and no raid timer was checked after that.
-	; Evaluating the follow package here puts the calm walk back under the fight.
-	Engage(who, enemy)
 EndFunction
 
 Function Engage(Actor who, Actor foe)
-	if !who || !foe || who.IsDead() || foe.IsDead() || foe.IsDisabled()
+	if !who || !foe || who.IsDead() || foe.IsDead() || foe.IsDisabled() || foe.IsBleedingOut()
+		return
+	endif
+	if !FoeInReach(who, foe)
 		return
 	endif
 	if who.IsInCombat() && who.GetCombatTarget() == foe
@@ -585,6 +410,14 @@ Function Engage(Actor who, Actor foe)
 	if !foe.IsInCombat()
 		foe.StartCombat(who)
 	endif
+EndFunction
+
+bool Function FoeInReach(Actor who, Actor foe)
+	if !SameCellFoe(who, foe)
+		return false
+	endif
+	float dist = who.GetDistance(foe)
+	return dist > 0.0 && dist <= 1800.0
 EndFunction
 
 bool Function SameCellFoe(Actor who, Actor foe)
@@ -602,13 +435,17 @@ bool Function SameCellFoe(Actor who, Actor foe)
 	return true
 EndFunction
 
+; Same cell and within 1800. An enemy already targeting this warlord wins.
+; Otherwise the nearest hostile, including the raid boss once she is in reach.
 Actor Function NearbyFoe(Actor who, Actor boss)
 	Actor player = Game.GetPlayer()
 	if !who || !player
 		return None
 	endif
-	Actor best = None
-	float bestDist = 2800.0
+	Actor attacker = None
+	float attackerDist = 1800.0
+	Actor nearest = None
+	float nearestDist = 1800.0
 	Cell here = who.GetParentCell()
 	if !here
 		return None
@@ -622,16 +459,29 @@ Actor Function NearbyFoe(Actor who, Actor boss)
 	int i = 0
 	while i < n
 		Actor a = here.GetNthRef(i, refKind) as Actor
-		if a && a != who && a != boss && a != player && Main.IsEnemy(a, player) && !Main.IsSwornActor(a)
+		if FoeInReach(who, a) && a != player
 			float dist = who.GetDistance(a)
-			if dist > 0.0 && dist < bestDist
-				bestDist = dist
-				best = a
+			if dist <= nearestDist
+				nearestDist = dist
+				nearest = a
+			endif
+			if a.GetCombatTarget() == who && dist <= attackerDist
+				attackerDist = dist
+				attacker = a
 			endif
 		endif
 		i += 1
 	endwhile
-	return best
+	if attacker
+		return attacker
+	endif
+	if nearest
+		return nearest
+	endif
+	if boss && FoeInReach(who, boss)
+		return boss
+	endif
+	return None
 EndFunction
 
 Function CalmSworn(Actor who)

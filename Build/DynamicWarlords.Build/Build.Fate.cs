@@ -33,8 +33,19 @@ static partial class Build
             };
         }
 
-        DialogResponsesAdapter Fragment(string scriptName)
+        DialogResponsesAdapter Fragment(string scriptName, int? choice)
         {
+            var properties = new ExtendedList<ScriptProperty>();
+            if (choice.HasValue)
+            {
+                // 1 servitude, 2 alliance, 3 slay. One fragment for both bosses.
+                properties.Add(new ScriptIntProperty
+                {
+                    Name = "Choice",
+                    Flags = ScriptProperty.Flag.Edited,
+                    Data = choice.Value
+                });
+            }
             return new DialogResponsesAdapter
             {
                 Version = 5,
@@ -44,7 +55,7 @@ static partial class Build
                     new()
                     {
                         Name = scriptName,
-                        Properties = new ExtendedList<ScriptProperty>()
+                        Properties = properties
                     }
                 },
                 ScriptFragments = new ScriptFragments
@@ -80,7 +91,19 @@ static partial class Build
             };
         }
 
-        DialogTopic Choice(uint branchId, uint topicId, uint infoId, string editorId, string prompt, string reply, string scriptName, Condition condition)
+        ConditionFloat NotThisNpc(Npc npc)
+        {
+            var data = new GetIsIDConditionData();
+            data.Object = new FormLinkOrIndex<IReferenceableObjectGetter>(data, npc.FormKey);
+            return new ConditionFloat
+            {
+                CompareOperator = CompareOperator.EqualTo,
+                ComparisonValue = 0,
+                Data = data
+            };
+        }
+
+        DialogTopic Choice(uint branchId, uint topicId, uint infoId, string editorId, string prompt, string reply, string scriptName, int? choice, params Condition[] conditions)
         {
             var topic = new DialogTopic(new FormKey(mod.ModKey, topicId), SkyrimRelease.SkyrimSE)
             {
@@ -102,9 +125,9 @@ static partial class Build
                         Flags = InfoFlags(DialogResponses.Flag.Goodbye | DialogResponses.Flag.ForceSubtitle | DialogResponses.Flag.NoLipFile),
                         FavorLevel = FavorLevel.None,
                         Prompt = prompt,
-                        Conditions = new ExtendedList<Condition> { condition },
+                        Conditions = new ExtendedList<Condition>(conditions),
                         Responses = new ExtendedList<DialogResponse> { Line(reply) },
-                        VirtualMachineAdapter = Fragment(scriptName)
+                        VirtualMachineAdapter = Fragment(scriptName, choice)
                     }
                 }
             };
@@ -121,9 +144,9 @@ static partial class Build
             return topic;
         }
 
-        Choice(0x8A5, 0x8A6, 0x8A7, "DW_FateAlliance", "Hold this fort in my name.", "The fort stands for you.", "DW_FateAlliance", InYield());
-        Choice(0x8A8, 0x8A9, 0x8AA, "DW_FateServitude", "Swear yourself to me.", "Point me to your banner.", "DW_FateServitude", InYield());
-        Choice(0x8AB, 0x8AC, 0x8AD, "DW_FateSlay", "Then die.", "So be it.", "DW_FateSlay", InYield());
+        Choice(0x8A5, 0x8A6, 0x8A7, "DW_FateAlliance", "Hold this fort in my name.", "The fort stands for you.", "DW_FateChoice", 2, InYield(), NotThisNpc(raidBossNpc), NotThisNpc(raidBossNpcF));
+        Choice(0x8A8, 0x8A9, 0x8AA, "DW_FateServitude", "Swear yourself to me.", "Point me to your banner.", "DW_FateChoice", 1, InYield());
+        Choice(0x8AB, 0x8AC, 0x8AD, "DW_FateSlay", "Then die.", "So be it.", "DW_FateChoice", 3, InYield());
 
         var vendors = mod.Factions.First(f => f.EditorID == "DW_ContractVendorFaction");
         ConditionFloat InVendor()
@@ -137,7 +160,7 @@ static partial class Build
                 Data = data
             };
         }
-        Choice(0x91B, 0x91C, 0x91D, "DW_ContractShop", "You need defenders.", "I can spare some. Look over my contracts.", "DW_ContractShop", InVendor());
+        Choice(0x91B, 0x91C, 0x91D, "DW_ContractShop", "You need defenders.", "I can spare some. Look over my contracts.", "DW_ContractShop", null, InVendor());
 
         var hello = new DialogTopic(new FormKey(mod.ModKey, 0x8AE), SkyrimRelease.SkyrimSE)
         {
@@ -178,7 +201,8 @@ static partial class Build
             Name = "Warlord Raiders",
             Relations = new ExtendedList<Relation>()
         };
-        ally.Relations.Add(Relate(playerFaction, CombatReaction.Ally));
+        // Friend, not Ally: Ally copies the player's drawn weapon with no enemy.
+        ally.Relations.Add(Relate(playerFaction, CombatReaction.Friend));
         ally.Relations.Add(Relate(ally.ToLink(), CombatReaction.Ally));
         ally.Relations.Add(Relate(banditFaction, CombatReaction.Enemy));
         ally.Relations.Add(Relate(raid.ToLink(), CombatReaction.Enemy));

@@ -4,7 +4,15 @@ Scriptname DW_Fate extends DW_Siege
 bool resolvingFate
 
 Function OnBossActivate(Actor who)
-	if !who || fateOpen
+	if !who
+		return
+	endif
+	; A living click must not stop her combat. That cancels the yield line.
+	; A corpse still has to be cleared, or the raid stays open with nobody to judge.
+	if fateOpen
+		if who.IsDead()
+			OnBossDown(who)
+		endif
 		return
 	endif
 	if who.IsBleedingOut()
@@ -17,7 +25,12 @@ Function OnBossDown(Actor who)
 		return
 	endif
 	if fateOpen
-		if who == liveBoss && who.IsDead()
+		if who == raidBoss && who.IsDead()
+			EndFateTalk(who)
+			ReleaseMuster()
+			RestoreCall()
+			RepelRaid()
+		elseif who == liveBoss && who.IsDead()
 			fateOpen = false
 			ReleaseMuster()
 			RestoreCall()
@@ -25,7 +38,7 @@ Function OnBossDown(Actor who)
 			occupied = false
 			DismissGarrison()
 			BeginWait("Boss died.")
-		elseif who == liveBoss && who.IsBleedingOut()
+		elseif who.IsBleedingOut() && (who == liveBoss || who == raidBoss)
 			HoldForJudgment(who)
 		endif
 		return
@@ -65,10 +78,12 @@ Function OnBossDown(Actor who)
 		endif
 		return
 	endif
-	if raid
-		ShowRaidFate(who)
-	elseif !OpenFateTalk(who)
-		ShowFortFate(who)
+	if !OpenFateTalk(who)
+		if raid
+			ShowRaidFate(who)
+		else
+			ShowFortFate(who)
+		endif
 	endif
 	downing = false
 EndFunction
@@ -122,6 +137,13 @@ bool Function OpenFateTalk(Actor who)
 		who.RemoveFromFaction(BanditFaction)
 		who.SetFactionRank(BanditFaction, -1)
 	endif
+	; The raid boss is an enemy of the player through this faction. Dialogue
+	; will not open on a hostile, same as the bandit rank above.
+	Faction raiders = RaidFaction()
+	if raiders
+		who.RemoveFromFaction(raiders)
+		who.SetFactionRank(raiders, -1)
+	endif
 	if !who.IsInFaction(yield)
 		who.AddToFaction(yield)
 	endif
@@ -133,13 +155,27 @@ bool Function OpenFateTalk(Actor who)
 	HoldForJudgment(who)
 	; The dialogue menu will not open while the player is still in the fight.
 	QuietGarrison()
+	; Mooks are deleted when the raid resolves, so leaving them quiet is enough.
+	; Hired fort guards are not quieted: that sticks aggression 0 on them.
+	if raidMooks
+		int i = 0
+		while i < raidMooks.Length
+			Quiet(raidMooks[i])
+			i += 1
+		endwhile
+	endif
 	if player
 		player.StopCombat()
 	endif
 	fateOpen = true
-	string name = bossName
+	; bossName during a raid is the ally, not the speaker.
+	string name = who.GetDisplayName()
 	if name == ""
-		name = who.GetDisplayName()
+		if who == raidBoss
+			name = raidBossName
+		else
+			name = bossName
+		endif
 	endif
 	string word = "them"
 	ActorBase base = who.GetActorBase()
@@ -175,31 +211,37 @@ Function EndFateTalk(Actor who)
 	endif
 EndFunction
 
-Function ChooseAlliance(Actor who)
-	if !fateOpen || !who || who != liveBoss
+Function ChooseFate(Actor who, int kind)
+	if !fateOpen || !who
 		return
 	endif
-	; Seal this before the fragment returns. FinishAllianceWork waits, and a tick
-	; during that wait was starting the defeat quest on the allied warlord.
-	SealAlliance(who)
-	QueueFate(2, who)
-EndFunction
-
-Function ChooseServitude(Actor who)
-	if !fateOpen || !who || who != liveBoss
+	if who != liveBoss && who != raidBoss
 		return
 	endif
-	FinishHunt()
-	QueueFate(1, who)
-EndFunction
-
-Function ChooseSlay(Actor who)
-	if !fateOpen || !who || who != liveBoss
+	if kind == 2
+		; "Hold this fort" is the garrison warlord. A beaten raider does not take it.
+		if who != liveBoss || who == raidBoss
+			return
+		endif
+		; Seal this before the fragment returns. FinishAllianceWork waits, and a tick
+		; during that wait was starting the defeat quest on the allied warlord.
+		SealAlliance(who)
+		QueueFate(2, who)
 		return
 	endif
-	EndFateTalk(who)
-	FinishHunt()
-	QueueFate(3, who)
+	bool raid = (who == raidBoss)
+	if kind == 3
+		EndFateTalk(who)
+		if !raid
+			FinishHunt()
+		endif
+		QueueFate(3, who)
+	elseif kind == 1
+		if !raid
+			FinishHunt()
+		endif
+		QueueFate(1, who)
+	endif
 EndFunction
 
 Function QueueFate(int kind, Actor who)
@@ -218,12 +260,13 @@ Function RunPendingFate()
 	if kind == 2
 		FinishAllianceWork()
 	elseif who
+		bool fromRaid = (who == raidBoss)
 		if kind == 1
-			if ResolveServitude(who, false)
+			if ResolveServitude(who, fromRaid)
 				EndFateTalk(who)
 			endif
 		elseif kind == 3
-			ResolveSlay(who, false)
+			ResolveSlay(who, fromRaid)
 		endif
 	endif
 	pendingFate = 0

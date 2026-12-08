@@ -112,7 +112,12 @@ Function BindAlly(Actor who, bool follower)
 	endif
 	Actor player = Game.GetPlayer()
 	if player
-		who.SetRelationshipRank(player, 4)
+		; Rank 4 assists like a lover and copies a drawn weapon. Followers keep it.
+		if follower
+			who.SetRelationshipRank(player, 4)
+		else
+			who.SetRelationshipRank(player, 1)
+		endif
 	endif
 	if follower
 		return
@@ -222,6 +227,122 @@ bool Function IsFriendlyToFort(Actor who)
 		return true
 	endif
 	return false
+EndFunction
+
+; Rank 3 is friend. Rank -3 is enemy and overrides the friend faction, so a
+; caravan the player turns on stays a legal target. A remembered enemy is not
+; written back to friend if the hostility check flickers.
+
+Function ReleaseIfFriend(Actor who, Actor them)
+	if !who || !them || who == them || them == Game.GetPlayer()
+		return
+	endif
+	if who.GetRelationshipRank(them) <= -3
+		return
+	endif
+	Actor player = Game.GetPlayer()
+	if player && them.IsHostileToActor(player)
+		return
+	endif
+	if who.GetRelationshipRank(them) < 3
+		who.SetRelationshipRank(them, 3)
+	endif
+	if them.GetRelationshipRank(who) < 3
+		them.SetRelationshipRank(who, 3)
+	endif
+	Actor foe = who.GetCombatTarget()
+	bool aiming = foe == them || them.GetCombatTarget() == who
+	if !aiming
+		return
+	endif
+	if foe == them
+		who.StopCombat()
+		who.StopCombatAlarm()
+	endif
+	if them.GetCombatTarget() == who
+		them.StopCombat()
+		them.StopCombatAlarm()
+	endif
+	who.EvaluatePackage()
+	Debug.Trace("[DW] stood down from " + them.GetDisplayName())
+EndFunction
+
+Function MarkPlayerEnemy(Actor them)
+	Actor player = Game.GetPlayer()
+	if !them || !player || them == player || them.IsDead()
+		return
+	endif
+	if !them.IsHostileToActor(player) || IsFriendlyToFort(them)
+		return
+	endif
+	RememberEnemy(allyBoss, them)
+	if fortGuards
+		int i = 0
+		while i < fortGuards.Length
+			RememberEnemy(fortGuards[i], them)
+			i += 1
+		endwhile
+	endif
+	Actor[] roster = GetBannerRoster()
+	if roster
+		int r = 0
+		while r < roster.Length
+			RememberEnemy(roster[r], them)
+			r += 1
+		endwhile
+	endif
+	FormList bearers = BannerBearers()
+	if !bearers
+		return
+	endif
+	int b = 0
+	while b < bearers.GetSize()
+		RememberEnemy(bearers.GetAt(b) as Actor, them)
+		b += 1
+	endwhile
+EndFunction
+
+Function RememberEnemy(Actor who, Actor them)
+	if !who || !them || who.IsDead() || who.IsDisabled()
+		return
+	endif
+	if who.GetRelationshipRank(them) > -3
+		who.SetRelationshipRank(them, -3)
+	endif
+EndFunction
+
+Function RefreshFriendFactions()
+	FormList friends = FriendFactions()
+	if !friends
+		return
+	endif
+	Faction guards = GuardFaction()
+	Faction allies = AllyFaction()
+	Faction sworn = SwornFaction()
+	int i = 0
+	int n = friends.GetSize()
+	while i < n
+		Faction other = friends.GetAt(i) as Faction
+		if other
+			int reaction = 3
+			if other.GetCrimeGold() > 0
+				reaction = 1
+			endif
+			SetFriendReaction(guards, other, reaction)
+			SetFriendReaction(allies, other, reaction)
+			SetFriendReaction(sworn, other, reaction)
+		endif
+		i += 1
+	endwhile
+EndFunction
+
+Function SetFriendReaction(Faction ours, Faction other, int reaction)
+	if !ours || !other
+		return
+	endif
+	if ours.GetReaction(other) != reaction
+		ours.SetReaction(other, reaction)
+	endif
 EndFunction
 
 bool Function InFaction(Actor who, Faction group)
@@ -408,6 +529,7 @@ bool Function SpawnFortGuard(int slot)
 		endif
 		guard.SetFactionRank(guards, 1)
 	endif
+	; LinkCustom02 is the post sandbox. Rank 1 runs the fort sandbox instead.
 	Keyword link = GuardLinkKeyword()
 	if link
 		PO3_SKSEFunctions.SetLinkedRef(guard, anchor, link)
@@ -418,6 +540,9 @@ bool Function SpawnFortGuard(int slot)
 		Debug.Trace("[DW] fort guard enable failed for slot " + slot)
 		return false
 	endif
+	; Enable can put the bandit brain back. Aggressive fights enemies only.
+	DropBandit(guard)
+	guard.SetActorValue("Aggression", 1)
 	fortGuards[slot] = guard
 	guard.IgnoreFriendlyHits(true)
 	guard.EvaluatePackage()
@@ -441,6 +566,24 @@ Function DismissFortGuards()
 	guardAnchors = None
 EndFunction
 
+; A drawn weapon with no target used to leave them in combat stance.
+; Friend of the player stops a new draw. This clears anyone already stuck.
+Function SheathIdleGuards()
+	if !fortGuards
+		return
+	endif
+	int i = 0
+	while i < fortGuards.Length
+		Actor who = fortGuards[i]
+		if who && !who.IsDead() && !who.IsDisabled() && !who.GetCombatTarget()
+			who.StopCombat()
+			who.StopCombatAlarm()
+			SheathDrawn(who)
+		endif
+		i += 1
+	endwhile
+EndFunction
+
 Function KeepFortGuards()
 	if !fortGuards
 		return
@@ -455,11 +598,19 @@ Function KeepFortGuards()
 			SafeDelete(who)
 			fortGuards[i] = None
 		elseif who && !leaveBody
+			DropBandit(who)
+			who.SetActorValue("Aggression", 1)
 			StopFriendlyFight(who)
 			if !playerHere && !who.IsInCombat() && guardAnchors && guardAnchors[i]
 				if who.GetDistance(guardAnchors[i]) > 2000.0
 					who.MoveTo(guardAnchors[i])
 				endif
+			endif
+			; The patrol link held them on a package that never left the post.
+			; Clear it once. After that, GetLinkedRef is empty and this does not run.
+			if !who.IsInCombat() && who.GetLinkedRef()
+				PO3_SKSEFunctions.SetLinkedRef(who, None)
+				who.EvaluatePackage()
 			endif
 		endif
 		i += 1

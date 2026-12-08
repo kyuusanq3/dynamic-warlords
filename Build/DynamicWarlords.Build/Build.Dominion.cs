@@ -106,7 +106,7 @@ static partial class Build
             Name = "Banner Muster",
             Relations = new ExtendedList<Relation>()
         };
-        muster.Relations.Add(Relate(playerFaction, CombatReaction.Ally));
+        muster.Relations.Add(Relate(playerFaction, CombatReaction.Friend));
         muster.Relations.Add(Relate(banditFaction, CombatReaction.Enemy));
         muster.Relations.Add(Relate(ally.ToLink(), CombatReaction.Ally));
         muster.Relations.Add(Relate(raid.ToLink(), CombatReaction.Enemy));
@@ -120,7 +120,7 @@ static partial class Build
             Name = "Sworn Warlords",
             Relations = new ExtendedList<Relation>()
         };
-        swornFaction.Relations.Add(Relate(playerFaction, CombatReaction.Ally));
+        swornFaction.Relations.Add(Relate(playerFaction, CombatReaction.Friend));
         swornFaction.Relations.Add(Relate(ally.ToLink(), CombatReaction.Ally));
         swornFaction.Relations.Add(Relate(muster.ToLink(), CombatReaction.Friend));
         swornFaction.Relations.Add(Relate(banditFaction, CombatReaction.Enemy));
@@ -137,6 +137,9 @@ static partial class Build
         muster.Relations.Add(Relate(guards.ToLink(), CombatReaction.Ally));
         swornFaction.Relations.Add(Relate(guards.ToLink(), CombatReaction.Ally));
         Console.WriteLine($"Guard faction allied to muster and sworn");
+        SharePlayerFriends(ally, guards, swornFaction);
+        AttachGuardScript(sworn);
+        AttachGuardScript(swornF);
 
         // Highest package on the sworn bases. It only runs while they are in the
         // muster faction, so a call follows the player through the fort door.
@@ -256,6 +259,89 @@ static partial class Build
                 }
             }
         };
+    }
+    // Friend and ally of the player become friend of our people. Enemy reactions
+    // stay off this list: the allied warlord still has the bandit boss radius.
+    // KhajiitCaravanFaction is the road caravan. It is included unless the
+    // player is already its enemy. The crime faction is separate, so one
+    // fight does not turn every caravan into an enemy.
+    // Reactions are written only on our factions. The list is what the script
+    // walks when a hold's crime gold should turn that friendship off.
+    static void SharePlayerFriends(Faction ally, Faction guards, Faction swornFaction)
+    {
+        var player = skyrim.Factions.First(f => f.EditorID == "PlayerFaction");
+        var caravan = skyrim.Factions.First(f => f.EditorID == "KhajiitCaravanFaction");
+        var friends = new HashSet<FormKey>();
+        bool caravanEnemy = false;
+        if (player.Relations != null)
+        {
+            foreach (var relation in player.Relations)
+            {
+                if (relation.Target.IsNull)
+                {
+                    continue;
+                }
+                if (relation.Target.FormKey == caravan.FormKey && relation.Reaction == CombatReaction.Enemy)
+                {
+                    caravanEnemy = true;
+                }
+                if (relation.Reaction is CombatReaction.Friend or CombatReaction.Ally)
+                {
+                    friends.Add(relation.Target.FormKey);
+                }
+            }
+        }
+        if (!caravanEnemy)
+        {
+            friends.Add(caravan.FormKey);
+        }
+        var blocked = new HashSet<FormKey>
+        {
+            player.FormKey,
+            ally.FormKey,
+            guards.FormKey,
+            swornFaction.FormKey
+        };
+        void Block(Faction faction)
+        {
+            if (faction.Relations == null)
+            {
+                return;
+            }
+            foreach (var relation in faction.Relations)
+            {
+                if (!relation.Target.IsNull)
+                {
+                    blocked.Add(relation.Target.FormKey);
+                }
+            }
+        }
+        Block(ally);
+        Block(guards);
+        Block(swornFaction);
+        var list = new FormList(new FormKey(mod.ModKey, 0x962), SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "DW_PlayerFriends",
+            Items = new ExtendedList<IFormLinkGetter<ISkyrimMajorRecordGetter>>()
+        };
+        foreach (var key in friends.OrderBy(key => key.ModKey.ToString(), StringComparer.Ordinal).ThenBy(key => key.ID))
+        {
+            if (blocked.Contains(key))
+            {
+                continue;
+            }
+            var link = new FormLink<IFactionGetter>(key);
+            ally.Relations.Add(Relate(link, CombatReaction.Friend));
+            guards.Relations.Add(Relate(link, CombatReaction.Friend));
+            swornFaction.Relations.Add(Relate(link, CombatReaction.Friend));
+            list.Items.Add(new FormLink<ISkyrimMajorRecordGetter>(key));
+        }
+        mod.FormLists.Add(list);
+        if (list.Items.Count < 1)
+        {
+            throw new InvalidOperationException("Player friend list is empty.");
+        }
+        Console.WriteLine($"Player friends {list.Items.Count} caravan {(caravanEnemy ? "enemy" : "friend")}");
     }
     static Spell Power(uint id, string editorId, string name, SpellType type, MagicEffect effect, IFormLink<IEquipTypeGetter> equip, int duration)
     {
